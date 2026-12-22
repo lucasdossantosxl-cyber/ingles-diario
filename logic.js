@@ -109,6 +109,7 @@ const tidy = (s, last) => {
     .replace(/^[\s"“”'|-]+|[\s"“”|]+$/gu, '').trim();
 };
 export function parsePhrases(text) {
+  text = text.slice(-20000); // as frases ficam no fim; texto gigante não trava a tela
   const marks = [...text.matchAll(LABEL)].map(m => ({ lang: m[1] ? 'pt' : 'en', from: m.index, to: m.index + m[0].length }));
   const parts = marks.map((m, i) => {
     const raw = text.slice(m.to, marks[i + 1]?.from ?? text.length);
@@ -143,7 +144,7 @@ function addPhrases(list, fresh, source, today, stamp) {
   return [...list, ...add];
 }
 // Acertar antes da hora conta como uso, mas não adianta a caixa: senão tudo viraria "dominada" em um dia.
-const applyRatings = (list, ratings, today) => list.map(p => !(p.id in ratings) ? p
+const applyRatings = (list, ratings, today) => list.map(p => !Object.hasOwn(ratings, p.id) ? p
   : ratings[p.id] && p.due > today ? { ...p, uses: p.uses + 1 } : rate(p, ratings[p.id], today));
 
 // ---------- Histórico: uma linha por estudo, com identidade própria ----------
@@ -249,18 +250,28 @@ export function merge(a, b) {
   return { ...base, ai: a.ai ?? b.ai, time: a.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
     phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at), session: null };
 }
+const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio'];
+const isDay = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x));
 export function readBackup(text) {
   const d = upgrade(JSON.parse(text));
   const ok = d && d.v === 2 && Array.isArray(d.log) && d.log.every(x => typeof x.id === 'string' && typeof x.date === 'string' && Number.isFinite(x.min)) && Number.isInteger(d.next) && d.next > 0 && Number.isInteger(d.minutes) && d.minutes >= 5 && d.minutes <= MAX_CAP
     && Number.isInteger(d.toward) && Array.isArray(d.quick) && d.done && typeof d.done === 'object' && Array.isArray(d.phrases)
     && d.phrases.every(p => ['id', 'pt', 'en', 'due', 'source'].every(k => typeof p[k] === 'string') && Number.isInteger(p.box));
   if (!ok) throw new Error('Arquivo inválido');
-  return { ...newState(), ...d, session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
+  // Só entra o que o app conhece, no formato e tamanho certos. O resto do arquivo é descartado.
+  const cut = x => x.slice(0, 500), int = (x, lo, hi) => Math.min(hi, Math.max(lo, Number.isInteger(x) ? x : lo));
+  const done = Object.fromEntries(Object.entries(d.done).filter(([n, x]) => /^[1-9]\d{0,4}$/.test(n) && isDay(x?.date))
+    .map(([n, x]) => [n, { date: x.date, planned: int(x.planned, 5, MAX_CAP), real: x.real == null ? null : int(x.real, 1, 1440) }]));
+  const ids = new Set(), log = d.log.filter(x => isDay(x.date) && Number.isFinite(x.at)).slice(-20000)
+    .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}) }));
+  const phrases = d.phrases.slice(-5000).map((p, i) => { let id = cut(p.id); if (ids.has(id)) id += '-' + i; ids.add(id);
+    return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999) }; });
+  return { v: 2, next: int(d.next, 1, 99999), minutes: d.minutes, toward: int(d.toward, 0, GOAL - 1), done, log, phrases, quick: d.quick.filter(isDay), session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
     time: /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time) ? d.time : '20:00', hold: d.hold === true, askCap: d.askCap === true };
 }
 export function readSaved(text) { // igual à cópia, mas mantém a lição em andamento
   if (!text) return newState();
   const s = readBackup(text), x = JSON.parse(text).session;
-  const ok = x && Number.isFinite(x.startedAt) && Number.isFinite(x.minutes) && Array.isArray(x.ids) && (x.type === 'desafio' ? x.phase === 'during' && Object.keys(s.done).length : x.n === s.next && ['during', 'after'].includes(x.phase));
+  const ok = x && Number.isFinite(x.startedAt) && x.minutes >= 5 && x.minutes <= MAX_CAP && Array.isArray(x.ids) && (x.type === 'desafio' ? x.phase === 'during' && Object.keys(s.done).length : x.n === s.next && ['during', 'after'].includes(x.phase));
   return { ...s, session: ok ? x : null };
 }

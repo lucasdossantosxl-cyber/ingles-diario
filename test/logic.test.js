@@ -176,6 +176,23 @@ test('versão do cache acompanha a do app', async () => {
   const v = JSON.parse(f('package.json')).version.replace(/\.0$/, '');
   assert.ok(f('sw.js').includes(`'ingles-${v}'`) && f('app.js').includes(`Versão ${v}`));
 });
+test('cópia adulterada: descarta o que não conhece e não quebra', () => {
+  const p = { id: 'a', pt: 'x'.repeat(9999), en: 'Hi', source: '', box: 999, due: 'zzz', uses: '<b>' };
+  const s = L.readBackup(JSON.stringify({ ...L.newState(), extra: '<script>', toward: -5, done: { 1: null, 2: { date: '2026-01-01', planned: 10, real: 9 }, x: { date: '2026-01-01' } },
+    quick: [{}, null, '2026-01-01'], log: [{ id: 'l', date: '2026-01-01', min: 1e300, at: 1, type: '<b>' }, { id: 'm', date: 'x', min: 5, at: 1 }], phrases: [p, { ...p, en: 'Yo' }] }));
+  assert.deepEqual([s.extra, s.toward, Object.keys(s.done), s.quick, s.log.length, s.log[0].type, s.log[0].min], [undefined, 0, ['2'], ['2026-01-01'], 1, 'aula', 1440]);
+  assert.deepEqual([s.phrases[0].pt.length, s.phrases[0].box, s.phrases[0].uses, new Set(s.phrases.map(x => x.id)).size], [500, 5, 0, 2]);
+  assert.equal(L.doneOn(s, '2026-01-01'), true);
+});
+test('texto gigante colado não congela o app', () => {
+  const t = Date.now(); L.parsePhrases('PT' + ' '.repeat(1e6)); L.parsePhrases('PT: a' + '\n'.repeat(1e6) + 'x EN: b');
+  assert.ok(Date.now() - t < 3000);
+  assert.equal(L.parsePhrases('oi '.repeat(1e5) + '\nPT: a\nEN: b').length, 1);
+});
+test('ida e volta da cópia não perde nada', () => {
+  const s = run({ ...L.newState(), ai: 'claude' }, [1, 2, 3]);
+  assert.deepEqual(L.readBackup(JSON.stringify(s)), s);
+});
 test('pular não conta como feita', () => {
   const s = L.skipLesson(L.newState());
   assert.deepEqual([s.next, s.toward, s.log.length], [2, 0, 0]);
