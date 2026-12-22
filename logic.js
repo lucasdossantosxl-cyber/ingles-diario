@@ -3,8 +3,8 @@ export const STEP = 5, GOAL = 7, FIRST_CAP = 30, MAX_CAP = 45;
 const GAPS = [0, 1, 3, 7, 14, 30]; // dias até rever, por caixa
 
 export const newState = () => ({
-  v: 1, ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
-  askCap: false, hold: false, done: {}, quick: [], phrases: [], session: null,
+  v: 2, ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
+  askCap: false, hold: false, done: {}, quick: [], phrases: [], log: [], session: null,
 });
 
 export function day(ms) { // dia no fuso do aparelho, não em UTC
@@ -28,6 +28,11 @@ export const isStale = (session, now) => now - session.startedAt > 6 * 3600e3 &&
 
 // ---------- Tarefa cresce junto com o tempo ----------
 export function steps(lesson, minutes) {
+  if (lesson.type === 'desafio') return [
+    { t: 'Fale por 4 minutos, sem parar para corrigir', m: 4 },
+    { t: 'Conte a mesma coisa em 3 minutos', m: 3 },
+    { t: 'Agora em 2 minutos, mais direto', m: 2 },
+  ];
   if (lesson.type === 'conversa') {
     const list = [
       { t: 'Cole o texto no chat e envie', m: 1 },
@@ -60,7 +65,7 @@ export function buildPrompt(lesson, minutes, phrases) {
   if (minutes >= 35) rounds.push('Round 4: ask for my opinion about the situation, with follow-up questions.');
   rounds.push('Last round: repeat the situation a little faster.');
   return [
-    'You are my English speaking partner. I am a Brazilian IT professional, level A2.',
+    `You are my English speaking partner. I am a Brazilian IT professional, level ${lesson.level === 'B1' ? 'A2 moving to B1' : 'A2'}.`,
     `Situation: ${lesson.situation}`,
     `We will talk by voice for about ${minutes} minutes.`,
     'Rules:',
@@ -121,14 +126,23 @@ function addPhrases(list, fresh, source, today, stamp) {
     .map((p, i) => ({ id: `${stamp}-${i}`, pt: p.pt.trim(), en: p.en.trim(), source, box: 1, due: addDays(today, 1), uses: 0 }));
   return [...list, ...add];
 }
-const applyRatings = (list, ratings, today) => list.map(p => p.id in ratings ? rate(p, ratings[p.id], today) : p);
+// Acertar antes da hora conta como uso, mas não adianta a caixa: senão tudo viraria "dominada" em um dia.
+const applyRatings = (list, ratings, today) => list.map(p => !(p.id in ratings) ? p
+  : ratings[p.id] && p.due > today ? { ...p, uses: p.uses + 1 } : rate(p, ratings[p.id], today));
+
+// ---------- Histórico: uma linha por estudo, com identidade própria ----------
+function addLog(s, type, now, real, planned, n) {
+  const min = Math.max(1, Math.min(real, Math.ceil(planned * 1.5))); // esquecer aberto não infla o total
+  return [...s.log, { id: `${type}-${now}`, type, at: now, date: day(now), min, ...(n ? { n } : {}) }];
+}
+const spent = (from, now) => Math.round((now - from) / 60000);
 
 // ---------- Feito ----------
 export function finishLesson(s, { n, now, source, phrases = [], used = {} }) {
   if (n !== s.next || s.done[n]) return s; // um registro por lição: tocar duas vezes não conta duas
   const today = day(now), counts = !doneOn(s, today);
-  const real = s.session ? Math.max(1, Math.round((now - s.session.startedAt) / 60000)) : null;
-  const r = { ...s, next: n + 1, session: null, done: { ...s.done, [n]: { date: today, planned: s.session?.minutes ?? s.minutes, real } } };
+  const planned = s.session?.minutes ?? s.minutes, real = s.session ? Math.max(1, spent(s.session.startedAt, now)) : planned;
+  const r = { ...s, next: n + 1, session: null, done: { ...s.done, [n]: { date: today, planned, real } }, log: addLog(s, n % 2 ? 'aula' : 'conversa', now, real, planned, n) };
   r.phrases = addPhrases(applyRatings(s.phrases, used, today), phrases, source, today, now);
   if (!counts) return r;
   r.toward = s.toward + 1;
@@ -140,11 +154,37 @@ export function finishLesson(s, { n, now, source, phrases = [], used = {} }) {
   return r;
 }
 // Dia ruim: guarda a revisão, mas não avança a lição nem as 7 bolinhas.
-export function finishQuick(s, { now, ratings = {}, phrases = [] }) {
+export function finishQuick(s, { now, startedAt = now - 300000, ratings = {}, phrases = [] }) {
   const today = day(now);
-  return { ...s, session: null, quick: [...new Set([...s.quick, today])],
+  return { ...s, session: null, quick: [...new Set([...s.quick, today])], log: addLog(s, 'cinco', now, spent(startedAt, now), 5),
     phrases: addPhrases(applyRatings(s.phrases, ratings, today), phrases, 'Tarefa de 5 minutos', today, now) };
 }
+// ---------- Continuar evoluindo: o app escolhe um próximo passo por vez ----------
+export function nextExtra(s, today) {
+  const did = t => s.log.some(x => x.date === today && x.type === t);
+  if (s.phrases.length >= 3 && !did('revisao')) return 'revisao';
+  if (Object.keys(s.done).length && !did('desafio')) return 'desafio';
+  return 'licao';
+}
+export const reviewCards = (s, today) => [...duePhrases(s, today, 8), ...s.phrases.filter(p => p.due > today).sort((a, b) => a.box - b.box)].slice(0, 8);
+export const finishReview = (s, { now, startedAt, ratings }) =>
+  ({ ...s, session: null, phrases: applyRatings(s.phrases, ratings, day(now)), log: addLog(s, 'revisao', now, spent(startedAt, now), 10) });
+export const finishChallenge = (s, now) => ({ ...s, session: null, log: addLog(s, 'desafio', now, spent(s.session.startedAt, now), 9) });
+export const challengeRound = (session, now) => { const m = (now - session.startedAt) / 60000; return m < 4 ? 0 : m < 7 ? 1 : 2; };
+
+export const B1_HOURS = 185; // meio da faixa da Cambridge: 170 a 200 horas do A2 ao B1
+export function progress(s, today) {
+  const sum = l => l.reduce((a, x) => a + x.min, 0), from = addDays(today, -13), recent = s.log.filter(x => x.date >= from && x.date <= today);
+  const first = s.log.reduce((a, x) => x.date < a ? x.date : a, today), total = sum(s.log);
+  const span = Math.min(14, Math.round((Date.parse(today) - Date.parse(first)) / 864e5) + 1), pace = sum(recent) / span;
+  const left = B1_HOURS * 60 - total;
+  return { total, today: sum(s.log.filter(x => x.date === today)), week: sum(s.log.filter(x => x.date >= addDays(today, -6) && x.date <= today)),
+    lessons: Object.keys(s.done).length, mastered: s.phrases.filter(p => p.box >= 5).length,
+    months: span >= 7 && pace > 0 && left > 0 ? Math.max(1, Math.round(left / pace / 30.4)) : null };
+}
+// Quem começa em 30 já mostrou que quer ir rápido: o teto passa a ser 45.
+export const setMinutes = (s, m) => ({ ...s, minutes: m, askCap: false, cap: m >= FIRST_CAP ? MAX_CAP : s.cap });
+
 export const answerCap = (s, yes) => yes ? { ...s, askCap: false, cap: MAX_CAP, minutes: s.minutes + STEP } : { ...s, askCap: false, hold: true };
 
 export function quickCards(s, today, starter) {
@@ -153,26 +193,45 @@ export function quickCards(s, today, starter) {
 }
 
 // ---------- Lembrete e cópia de segurança ----------
-const stampAt = (now, time) => {
+export function nextAt(now, time) {
   const [h, m] = time.split(':').map(Number), d = new Date(now);
   d.setHours(h, m, 0, 0);
   if (d <= now) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+const stampAt = (at, minutes) => {
+  const d = new Date(at);
   const f = x => day(x).replaceAll('-', '') + 'T' + String(x.getHours()).padStart(2, '0') + String(x.getMinutes()).padStart(2, '0') + '00';
-  return [f(d), f(new Date(d.getTime() + 15 * 60000))];
+  return [f(d), f(new Date(d.getTime() + minutes * 60000))];
 };
-export function calendarUrl(now, time, link) {
-  const q = new URLSearchParams({ action: 'TEMPLATE', text: 'Inglês de hoje', details: link, dates: stampAt(now, time).join('/'), recur: 'RRULE:FREQ=DAILY' });
+export function calendarUrl(at, minutes, link, daily = true) {
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: 'Inglês de hoje', details: link, dates: stampAt(at, minutes).join('/'), ...(daily ? { recur: 'RRULE:FREQ=DAILY' } : {}) });
   return 'https://calendar.google.com/calendar/render?' + q;
 }
-export function icsFile(now, time, link) {
-  const [a, b] = stampAt(now, time);
-  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ingles-diario//PT', 'BEGIN:VEVENT', 'UID:ingles-diario-lembrete',
-    `DTSTAMP:${new Date(now).toISOString().replace(/[-:]|\.\d+/g, '')}`, `DTSTART:${a}`, `DTEND:${b}`, 'RRULE:FREQ=DAILY', 'SUMMARY:Inglês de hoje',
+export function icsFile(now, at, minutes, link, daily = true) {
+  const [a, b] = stampAt(at, minutes);
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ingles-diario//PT', 'BEGIN:VEVENT', `UID:ingles-diario-${daily ? 'lembrete' : at}`,
+    `DTSTAMP:${new Date(now).toISOString().replace(/[-:]|\.\d+/g, '')}`, `DTSTART:${a}`, `DTEND:${b}`, ...(daily ? ['RRULE:FREQ=DAILY'] : []), 'SUMMARY:Inglês de hoje',
     `DESCRIPTION:${link}`, `URL:${link}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Inglês de hoje', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
 }
+// Versão 0.1 -> 0.2: mantém tudo e monta o histórico a partir das lições feitas.
+function upgrade(d) {
+  if (!d || d.v !== 1) return d;
+  const log = Object.entries(d.done || {}).map(([n, x]) => ({ id: `v1-${n}`, type: n % 2 ? 'aula' : 'conversa', at: Date.parse(x.date + 'T12:00'), date: x.date, min: Math.max(1, Math.min(x.real ?? x.planned, Math.ceil(x.planned * 1.5))), n: +n }));
+  return { ...d, v: 2, log };
+}
+// Junta duas cópias (celular e computador) sem perder nem repetir nada.
+export function merge(a, b) {
+  const size = s => Object.keys(s.done).length, [base, other] = size(b) > size(a) ? [b, a] : [a, b];
+  const phrases = new Map();
+  for (const p of [...base.phrases, ...other.phrases]) { const k = p.en.toLowerCase(), q = phrases.get(k); if (!q || p.uses > q.uses) phrases.set(k, { ...p, id: q?.id ?? p.id }); }
+  const log = new Map([...other.log, ...base.log].map(x => [x.id, x]));
+  return { ...base, ai: a.ai ?? b.ai, time: a.time, done: { ...other.done, ...base.done }, next: Math.max(a.next, b.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
+    phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at), session: null };
+}
 export function readBackup(text) {
-  const d = JSON.parse(text);
-  const ok = d && d.v === 1 && Number.isInteger(d.next) && d.next > 0 && Number.isInteger(d.minutes) && d.minutes >= 5 && d.minutes <= MAX_CAP
+  const d = upgrade(JSON.parse(text));
+  const ok = d && d.v === 2 && Array.isArray(d.log) && d.log.every(x => typeof x.id === 'string' && typeof x.date === 'string' && Number.isFinite(x.min)) && Number.isInteger(d.next) && d.next > 0 && Number.isInteger(d.minutes) && d.minutes >= 5 && d.minutes <= MAX_CAP
     && Number.isInteger(d.toward) && Array.isArray(d.quick) && d.done && typeof d.done === 'object' && Array.isArray(d.phrases)
     && d.phrases.every(p => ['id', 'pt', 'en', 'due', 'source'].every(k => typeof p[k] === 'string') && Number.isInteger(p.box));
   if (!ok) throw new Error('Arquivo inválido');

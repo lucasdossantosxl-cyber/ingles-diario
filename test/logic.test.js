@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
-import { LESSONS, STARTER } from '../lessons.js';
+import { LESSONS, STARTER, CHALLENGE } from '../lessons.js';
 
 const T = (d, h = 12) => new Date(2026, 11, d, h).getTime();
 const run = (s, days) => days.reduce((a, d) => L.finishLesson(a, { n: a.next, now: T(d) }), s);
@@ -92,13 +92,64 @@ test('não salva frase repetida', () => {
   assert.equal(s.phrases.length, 1);
 });
 test('lembrete é diário nos dois formatos', () => {
-  assert.match(decodeURIComponent(L.calendarUrl(T(1), '07:30', 'https://x.y')), /20261202T073000\/20261202T074500.*FREQ=DAILY/);
-  assert.match(L.icsFile(T(1), '20:00', 'https://x.y'), /DTSTART:20261201T200000[\s\S]*FREQ=DAILY[\s\S]*VALARM/);
+  assert.match(decodeURIComponent(L.calendarUrl(L.nextAt(T(1), '07:30'), 15, 'https://x.y')), /20261202T073000\/20261202T074500.*FREQ=DAILY/);
+  assert.match(L.icsFile(T(1), L.nextAt(T(1), '20:00'), 15, 'https://x.y'), /DTSTART:20261201T200000[\s\S]*FREQ=DAILY[\s\S]*VALARM/);
 });
 test('cópia de segurança vai e volta; arquivo errado é recusado', () => {
   const s = run(L.newState(), [1, 2]);
   assert.deepEqual(L.readBackup(JSON.stringify(s)), s);
   assert.throws(() => L.readBackup('{"a":1}'));
+});
+test('lembrete de um dia só não se repete', () => {
+  assert.doesNotMatch(L.calendarUrl(T(1), 10, 'https://x.y', false), /recur/);
+  assert.doesNotMatch(L.icsFile(T(1), T(1), 10, 'https://x.y', false), /RRULE/);
+});
+test('dados da versão 0.1 são mantidos e ganham histórico', () => {
+  const { log, ...old } = run(L.newState(), [1, 2]);
+  const s = L.readSaved(JSON.stringify({ ...old, v: 1, ai: 'gemini', session: { n: 3, phase: 'during' } }));
+  assert.deepEqual([s.v, s.next, s.ai, s.session.n, s.log.length, s.log[0].id], [2, 3, 'gemini', 3, 2, 'v1-1']);
+});
+test('juntar cópias não perde nem repete', () => {
+  const base = L.finishLesson(L.newState(), { n: 1, now: T(1), phrases: [{ pt: 'a', en: 'One' }] });
+  const phone = L.finishLesson(base, { n: 2, now: T(2), phrases: [{ pt: 'b', en: 'Two' }] });
+  const pc = L.finishQuick(base, { now: T(3), phrases: [{ pt: 'c', en: 'Three' }] });
+  const m = L.merge(phone, pc), again = L.merge(m, pc);
+  assert.deepEqual([m.next, m.phrases.length, m.log.length, Object.keys(m.done).length], [3, 3, 3, 2]);
+  assert.deepEqual(again, m);
+  assert.equal(L.merge(pc, phone).next, 3);
+});
+test('continuar evoluindo: revisão, desafio e depois lição', () => {
+  const f = ['x', 'y', 'z'].map(en => ({ pt: en, en }));
+  let s = L.finishLesson(L.newState(), { n: 1, now: T(1), phrases: f });
+  assert.equal(L.nextExtra(s, '2026-12-01'), 'revisao');
+  const id = s.phrases[0].id;
+  s = L.finishReview(s, { now: T(1), startedAt: T(1) - 240000, ratings: { [id]: true } });
+  assert.deepEqual([s.phrases[0].box, s.phrases[0].uses, s.toward], [1, 1, 1]);
+  assert.equal(L.nextExtra(s, '2026-12-01'), 'desafio');
+  s = L.finishChallenge({ ...s, session: { startedAt: T(1) - 540000 } }, T(1));
+  assert.equal(L.nextExtra(s, '2026-12-01'), 'licao');
+  assert.equal(L.progress(s, '2026-12-01').today, 10 + 4 + 9);
+});
+test('desafio muda de rodada em 4 e 7 minutos', () => {
+  const r = m => L.challengeRound({ startedAt: 0 }, m * 60000);
+  assert.deepEqual([r(3.9), r(4), r(7), r(12)], [0, 1, 2, 2]);
+  assert.equal(L.steps(CHALLENGE).length, 3);
+});
+test('app esquecido aberto não infla as horas', () => {
+  const s = L.finishLesson({ ...L.newState(), session: { startedAt: T(1, 8), minutes: 10 } }, { n: 1, now: T(1, 12) });
+  assert.equal(s.log[0].min, 15);
+});
+test('previsão só aparece depois de uma semana', () => {
+  assert.equal(L.progress(run(L.newState(), [1, 2]), '2026-12-02').months, null);
+  assert.equal(L.progress(run(L.newState(), seq(7)), '2026-12-07').months, 36);
+});
+test('começar em 30 libera até 45', () => {
+  assert.equal(run(L.setMinutes(L.newState(), 30), seq(21)).minutes, 45);
+  assert.equal(L.setMinutes(L.newState(), 15).cap, 30);
+});
+test('nível B1 vem depois do A2 e muda o prompt', () => {
+  assert.deepEqual([LESSONS.length, LESSONS[23].level, LESSONS[24].level], [40, 'A2', 'B1']);
+  assert.match(L.buildPrompt(LESSONS[25], 10, []), /moving to B1/);
 });
 test('lições alternam e recomeçam depois da última', () => {
   LESSONS.forEach((l, i) => assert.equal(l.type, i % 2 ? 'conversa' : 'aula'));
