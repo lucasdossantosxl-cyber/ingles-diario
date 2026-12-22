@@ -1,0 +1,184 @@
+// Regras do app, sem tela e sem armazenamento, para poder testar tudo.
+export const STEP = 5, GOAL = 7, FIRST_CAP = 30, MAX_CAP = 45;
+const GAPS = [0, 1, 3, 7, 14, 30]; // dias até rever, por caixa
+
+export const newState = () => ({
+  v: 1, ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
+  askCap: false, hold: false, done: {}, quick: [], phrases: [], session: null,
+});
+
+export function day(ms) { // dia no fuso do aparelho, não em UTC
+  const d = new Date(ms), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+export function addDays(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return day(new Date(y, m - 1, d + n, 12).getTime());
+}
+
+export const lessonAt = (list, n) => ({ ...list[(n - 1) % list.length], n, round: Math.floor((n - 1) / list.length) + 1 });
+export const doneOn = (s, date) => Object.values(s.done).some(d => d.date === date);
+
+// ---------- Relógio: usa a hora real, então não congela em segundo plano ----------
+export function clock(session, now) {
+  const total = session.minutes * 60, passed = Math.max(0, Math.floor((now - session.startedAt) / 1000));
+  return { left: Math.max(0, total - passed), over: Math.max(0, passed - total), ratio: Math.min(1, passed / total) };
+}
+export const isStale = (session, now) => now - session.startedAt > 6 * 3600e3 && day(session.startedAt) !== day(now);
+
+// ---------- Tarefa cresce junto com o tempo ----------
+export function steps(lesson, minutes) {
+  if (lesson.type === 'conversa') {
+    const list = [
+      { t: 'Cole o texto no chat e envie', m: 1 },
+      { t: 'Abra a voz nessa mesma conversa e fale', m: minutes - 2 },
+      { t: 'Diga “finish” para receber suas frases', m: 1 },
+    ];
+    return list;
+  }
+  const extra = [
+    { t: 'Fale junto com o áudio, imitando o ritmo', m: 5 },
+    { t: 'Conte em inglês o que você ouviu', m: 5 },
+    { t: 'Diga como seria essa situação no seu trabalho', m: 5 },
+    { t: 'Conte tudo de novo, mais rápido', m: 5 },
+  ];
+  const list = [
+    { t: 'Faça uma vez sem ler o texto', m: 3 },
+    { t: 'Faça de novo, lendo o texto', m: 4 },
+    { t: 'Repita três frases em voz alta', m: 3 },
+    ...extra.slice(0, Math.max(0, Math.floor((minutes - 10) / 5))),
+  ];
+  const rest = minutes - list.reduce((a, x) => a + x.m, 0);
+  if (rest > 0) list.push({ t: 'Escolha outra aula A2 na mesma página e repita os passos', m: rest });
+  return list;
+}
+
+export function buildPrompt(lesson, minutes, phrases) {
+  const rounds = ['Round 1: do the situation slowly.'];
+  if (minutes >= 15) rounds.push(`Round 2: do it again with a surprise. ${lesson.twist}`);
+  if (minutes >= 25) rounds.push('Round 3: change roles. I play your part and you play mine.');
+  if (minutes >= 35) rounds.push('Round 4: ask for my opinion about the situation, with follow-up questions.');
+  rounds.push('Last round: repeat the situation a little faster.');
+  return [
+    'You are my English speaking partner. I am a Brazilian IT professional, level A2.',
+    `Situation: ${lesson.situation}`,
+    `We will talk by voice for about ${minutes} minutes.`,
+    'Rules:',
+    '- Speak slowly, in short sentences. Use simple words.',
+    '- Ask one question at a time and wait for my answer.',
+    '- After each answer, correct only my most important mistake. Say the better sentence and ask me to repeat it.',
+    '- If I speak Portuguese, teach me how to say it in English.',
+    '- Do not ask for real names or real company information.',
+    ...rounds.map(r => '- ' + r),
+    ...(phrases.length ? ['Help me use these phrases again:', ...phrases.map(p => `- ${p.en}`)] : []),
+    'Do not finish before I say “finish”. When I say “finish”, stop and write 3 useful phrases from our conversation. Use one line for each language, exactly like this:',
+    'PT: (frase em português)',
+    'EN: (phrase in English)',
+    'Start now with your first question.',
+  ].join('\n');
+}
+
+// ---------- Leitor das frases coladas, tolerante a formatos quebrados ----------
+const LABEL = /(?<![\p{L}])(?:(portugu[eê]s|portuguese|pt(?:-br)?)|(ingl[eê]s|english|en))\s*[*_]*\s*(?::|(?<=PT|EN|PT\s|EN\s)[-–—=])\s*[*_]*/giu;
+const tidy = (s, last) => {
+  s = s.replace(/[*_`]/g, '');
+  if (last) s = s.split(/\n/).map(x => x.trim()).filter(Boolean)[0] || '';
+  else s = s.replace(/(^|\n|[.?!"”])\s*(?:\d+[.)]|[-•*])\s*$/u, '$1');
+  return s.replace(/\s+/g, ' ').replace(/\s*(?:[|/;,–—-]|\bpipe\b|\bbarra\b)\s*$/iu, '')
+    .replace(/^[\s"“”'|-]+|[\s"“”|]+$/gu, '').trim();
+};
+export function parsePhrases(text) {
+  const marks = [...text.matchAll(LABEL)].map(m => ({ lang: m[1] ? 'pt' : 'en', from: m.index, to: m.index + m[0].length }));
+  const parts = marks.map((m, i) => {
+    const raw = text.slice(m.to, marks[i + 1]?.from ?? text.length);
+    return { lang: m.lang, text: tidy(raw, i === marks.length - 1) };
+  });
+  const out = [], seen = new Set();
+  for (let i = 0; i + 1 < parts.length; i++) {
+    const [a, b] = [parts[i], parts[i + 1]];
+    if (a.lang === b.lang) continue;
+    i++;
+    const p = a.lang === 'pt' ? { pt: a.text, en: b.text } : { pt: b.text, en: a.text };
+    const real = x => /\p{L}/u.test(x) && !/^\(.*\)$/.test(x);
+    if (!real(p.pt) || !real(p.en) || seen.has(p.en.toLowerCase())) continue;
+    seen.add(p.en.toLowerCase());
+    out.push(p);
+  }
+  return out;
+}
+
+// ---------- Revisão espaçada ----------
+export const duePhrases = (s, today, max = 3) =>
+  s.phrases.filter(p => p.due <= today).sort((a, b) => a.box - b.box || a.due.localeCompare(b.due)).slice(0, max);
+export const rate = (p, ok, today) => ok
+  ? { ...p, box: Math.min(5, p.box + 1), due: addDays(today, GAPS[Math.min(5, p.box + 1)]), uses: p.uses + 1 }
+  : { ...p, box: 1, due: today };
+export const status = p => p.box >= 5 ? 'dominada' : p.box >= 3 ? 'praticando' : 'nova';
+
+function addPhrases(list, fresh, source, today, stamp) {
+  const have = new Set(list.map(p => p.en.toLowerCase()));
+  const add = fresh.filter(p => p.en.trim() && !have.has(p.en.trim().toLowerCase()))
+    .map((p, i) => ({ id: `${stamp}-${i}`, pt: p.pt.trim(), en: p.en.trim(), source, box: 1, due: addDays(today, 1), uses: 0 }));
+  return [...list, ...add];
+}
+const applyRatings = (list, ratings, today) => list.map(p => p.id in ratings ? rate(p, ratings[p.id], today) : p);
+
+// ---------- Feito ----------
+export function finishLesson(s, { n, now, source, phrases = [], used = {} }) {
+  if (n !== s.next || s.done[n]) return s; // um registro por lição: tocar duas vezes não conta duas
+  const today = day(now), counts = !doneOn(s, today);
+  const real = s.session ? Math.max(1, Math.round((now - s.session.startedAt) / 60000)) : null;
+  const r = { ...s, next: n + 1, session: null, done: { ...s.done, [n]: { date: today, planned: s.session?.minutes ?? s.minutes, real } } };
+  r.phrases = addPhrases(applyRatings(s.phrases, used, today), phrases, source, today, now);
+  if (!counts) return r;
+  r.toward = s.toward + 1;
+  if (r.toward < GOAL) return r;
+  r.toward = 0;
+  if (s.hold) return r;
+  if (s.minutes < s.cap) r.minutes = Math.min(s.cap, s.minutes + STEP);
+  else if (s.cap < MAX_CAP) r.askCap = true;
+  return r;
+}
+// Dia ruim: guarda a revisão, mas não avança a lição nem as 7 bolinhas.
+export function finishQuick(s, { now, ratings = {}, phrases = [] }) {
+  const today = day(now);
+  return { ...s, session: null, quick: [...new Set([...s.quick, today])],
+    phrases: addPhrases(applyRatings(s.phrases, ratings, today), phrases, 'Tarefa de 5 minutos', today, now) };
+}
+export const answerCap = (s, yes) => yes ? { ...s, askCap: false, cap: MAX_CAP, minutes: s.minutes + STEP } : { ...s, askCap: false, hold: true };
+
+export function quickCards(s, today, starter) {
+  const mine = [...duePhrases(s, today), ...s.phrases.filter(p => p.due > today)].slice(0, 3);
+  return [...mine, ...starter.slice(0, 3 - mine.length)];
+}
+
+// ---------- Lembrete e cópia de segurança ----------
+const stampAt = (now, time) => {
+  const [h, m] = time.split(':').map(Number), d = new Date(now);
+  d.setHours(h, m, 0, 0);
+  if (d <= now) d.setDate(d.getDate() + 1);
+  const f = x => day(x).replaceAll('-', '') + 'T' + String(x.getHours()).padStart(2, '0') + String(x.getMinutes()).padStart(2, '0') + '00';
+  return [f(d), f(new Date(d.getTime() + 15 * 60000))];
+};
+export function calendarUrl(now, time, link) {
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: 'Inglês de hoje', details: link, dates: stampAt(now, time).join('/'), recur: 'RRULE:FREQ=DAILY' });
+  return 'https://calendar.google.com/calendar/render?' + q;
+}
+export function icsFile(now, time, link) {
+  const [a, b] = stampAt(now, time);
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//ingles-diario//PT', 'BEGIN:VEVENT', 'UID:ingles-diario-lembrete',
+    `DTSTAMP:${new Date(now).toISOString().replace(/[-:]|\.\d+/g, '')}`, `DTSTART:${a}`, `DTEND:${b}`, 'RRULE:FREQ=DAILY', 'SUMMARY:Inglês de hoje',
+    `DESCRIPTION:${link}`, `URL:${link}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Inglês de hoje', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+}
+export function readBackup(text) {
+  const d = JSON.parse(text);
+  const ok = d && d.v === 1 && Number.isInteger(d.next) && d.next > 0 && Number.isInteger(d.minutes) && d.minutes >= 5 && d.minutes <= MAX_CAP
+    && Number.isInteger(d.toward) && Array.isArray(d.quick) && d.done && typeof d.done === 'object' && Array.isArray(d.phrases)
+    && d.phrases.every(p => ['id', 'pt', 'en', 'due', 'source'].every(k => typeof p[k] === 'string') && Number.isInteger(p.box));
+  if (!ok) throw new Error('Arquivo inválido');
+  return { ...newState(), ...d, session: null };
+}
+export function readSaved(text) { // igual à cópia, mas mantém a lição em andamento
+  if (!text) return newState();
+  return { ...readBackup(text), session: JSON.parse(text).session ?? null };
+}
