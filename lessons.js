@@ -5,7 +5,7 @@ const pair = (path, title, pt, talk, situation, twist) => [
   { type: 'conversa', level: path.split('/')[1].toUpperCase(), title: talk, situation, twist },
 ];
 
-export const LESSONS = [
+const PAIRS = [
   ...pair('speaking/a2/talking-about-your-job', 'Talking about your job', 'Falar do seu trabalho',
     'Explicar o que você faz', 'You just met me at an online event. Ask me what I do in IT.', 'You do not know anything about technology, so I must explain it in simple words.'),
   ...pair('listening/a2/changing-meeting-time', 'Changing a meeting time', 'Mudar o horário de uma reunião',
@@ -49,6 +49,31 @@ export const LESSONS = [
   ...pair('listening/b1/work-life-balance', 'Work–life balance', 'Trabalho e vida pessoal',
     'Dar sua opinião e defender', 'Ask me if people should answer work messages at night. Ask for reasons and examples.', 'You have the opposite opinion. Challenge my reasons politely.'),
 ];
+
+// Um foco de língua por par. [nome, nome em inglês, explicação, exemplo, erro comum, correção]
+const FOCUS = [
+  ['Presente simples', 'present simple', 'Para rotina e fatos. Com he, she e it, o verbo ganha -s.', 'She works in support.', 'She work with computers.', 'She works with computers.'],
+  ['Pedir com can e could', 'requests with can and could', 'Depois de can ou could, o verbo vem sem “to”. Could é mais educado.', 'Could we move it to Friday?', 'Can we to change the time?', 'Can we change the time?'],
+  ['Planos com going to', 'plans with going to', 'Para o que você já decidiu fazer. Não esqueça o am, is ou are.', 'I’m going to test it today.', 'I going to test it today.', 'I’m going to test it today.'],
+  ['Dar instruções', 'imperatives and sequence words', 'Comece direto pelo verbo. Organize com first, then e finally.', 'First, open the menu. Then, click on Save.', 'You click in Save.', 'Click on Save.'],
+  ['Perguntas no passado', 'past simple questions', 'O did já marca o passado, então o verbo volta para a forma normal.', 'What did you do on Saturday?', 'What did you did?', 'What did you do?'],
+  ['Sempre use um sujeito', 'subject pronoun it', 'Em português dá para dizer só “é lento”. Em inglês, precisa do it.', 'It’s very slow today.', 'Is very slow today.', 'It’s very slow today.'],
+  ['Pedir desculpas', 'sorry for + -ing', 'Depois de sorry for, o verbo ganha -ing.', 'I’m sorry for being late.', 'I’m sorry for be late.', 'I’m sorry for being late.'],
+  ['Posse com ’s', 'possessive ’s', 'Quem tem vem primeiro, com ’s. Depois vem a coisa.', 'This is Maria’s computer.', 'This is the computer of Maria.', 'This is Maria’s computer.'],
+  ['Falar do que gosta', 'like + -ing', 'Like não leva “of”. O verbo depois dele pode levar -ing.', 'I like playing football.', 'I like of playing football.', 'I like playing football.'],
+  ['Dia e hora', 'prepositions on, at and in for time', 'On para dias, at para horas, in para meses e anos.', 'Let’s meet on Friday at noon.', 'Let’s meet in Friday.', 'Let’s meet on Friday.'],
+  ['Dizer que existe', 'there is and there are', '“Ter” no sentido de existir é there is ou there are, não have.', 'There are two trains today.', 'Have two trains today.', 'There are two trains today.'],
+  ['Experiência até hoje', 'present perfect with for and since', 'Começou antes e continua: have + particípio. For para duração, since para o início.', 'I’ve worked here for two years.', 'I work here since 2020.', 'I’ve worked here since 2020.'],
+  ['Concordar e discordar', 'agree as a verb', 'Agree já é o verbo. Não use am, is ou are antes.', 'I don’t agree with this option.', 'I’m not agree with this.', 'I don’t agree with this.'],
+  ['Condição real', 'first conditional', 'Depois de if, use o presente. O will fica na outra parte.', 'If we have time, we’ll add it.', 'If we will have time, we’ll add it.', 'If we have time, we’ll add it.'],
+  ['Pedir com would you mind', 'would you mind + -ing', 'É um pedido bem educado. O verbo depois leva -ing.', 'Would you mind helping me?', 'Would you mind to help me?', 'Would you mind helping me?'],
+  ['Pergunta indireta', 'indirect questions', 'Depois de can you tell me, a ordem é de frase normal, não de pergunta.', 'Can you tell me what the problem is?', 'Can you tell me what is the problem?', 'Can you tell me what the problem is?'],
+  ['Bored ou boring', 'adjectives with -ed and -ing', '-ed é como a pessoa se sente. -ing é o que causa isso.', 'I’m surprised. The news is surprising.', 'I’m very boring today.', 'I’m very bored today.'],
+  ['Sugerir', 'suggest + -ing', 'Depois de suggest, o verbo leva -ing, sem “to”.', 'I suggest starting with the tests.', 'I suggest to start with the tests.', 'I suggest starting with the tests.'],
+  ['O que estava acontecendo', 'past continuous and past simple', 'Was ou were + -ing para a ação em andamento. Passado simples para o que interrompeu.', 'The app closed while I was saving the file.', 'The app closed when I saving the file.', 'The app closed when I was saving the file.'],
+  ['Comparar', 'comparatives', 'Palavra curta ganha -er. Palavra longa usa more.', 'It’s easier to rest on weekends.', 'It’s more easy to rest on weekends.', 'It’s easier to rest on weekends.'],
+].map(([name, en, tip, good, wrong, right]) => ({ name, en, tip, good, wrong, right }));
+export const LESSONS = PAIRS.map((l, i) => ({ ...l, focus: FOCUS[i >> 1] }));
 
 // Fala de 4, 3 e 2 minutos sobre o mesmo assunto, para ganhar velocidade.
 export const CHALLENGE = { type: 'desafio', title: 'Fale do mesmo assunto três vezes' };

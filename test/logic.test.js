@@ -106,7 +106,7 @@ test('lembrete de um dia só não se repete', () => {
 });
 test('dados da versão 0.1 são mantidos e ganham histórico', () => {
   const { log, ...old } = run(L.newState(), [1, 2]);
-  const s = L.readSaved(JSON.stringify({ ...old, v: 1, ai: 'gemini', session: { n: 3, phase: 'during' } }));
+  const s = L.readSaved(JSON.stringify({ ...old, v: 1, ai: 'gemini', session: { n: 3, startedAt: T(3), minutes: 10, ids: [], phase: 'during' } }));
   assert.deepEqual([s.v, s.next, s.ai, s.session.n, s.log.length, s.log[0].id], [2, 3, 'gemini', 3, 2, 'v1-1']);
 });
 test('juntar cópias não perde nem repete', () => {
@@ -151,7 +151,46 @@ test('nível B1 vem depois do A2 e muda o prompt', () => {
   assert.deepEqual([LESSONS.length, LESSONS[23].level, LESSONS[24].level], [40, 'A2', 'B1']);
   assert.match(L.buildPrompt(LESSONS[25], 10, []), /moving to B1/);
 });
+test('cópia com valores estranhos não quebra o app', () => {
+  const s = L.readSaved(JSON.stringify({ ...L.newState(), ai: 'outra', time: 'x', cap: 999, session: { n: 9, startedAt: 1, minutes: 10, ids: [], phase: 'after' } }));
+  assert.deepEqual([s.ai, s.time, s.cap, s.session], [null, '20:00', 30, null]);
+});
+test('trocar de nível não perde nem repete lição', () => {
+  let s = run(L.newState(), [1, 2]);
+  s = L.setLevel(s, LESSONS, 'B1'); assert.equal(s.next, 25);
+  s = L.finishLesson(s, { n: 25, now: T(3) }); assert.equal(s.next, 26);
+  s = L.setLevel(s, LESSONS, 'A2'); assert.equal(s.next, 3);
+  s = run(s, seq(22, 4)); assert.equal(s.next, 26);
+  assert.equal(L.setLevel(s, LESSONS, 'A2'), s);
+});
+test('aparelho novo recebe a cópia inteira', () => {
+  const b = { ...L.setLevel(L.newState(), LESSONS, 'B1'), ai: 'claude', time: '07:30' };
+  assert.deepEqual(L.merge(L.newState(), b), b);
+});
+test('última lição feita acompanha a troca de nível', () => {
+  const s = L.setLevel(run(L.newState(), [1, 2]), LESSONS, 'B1');
+  assert.equal(L.lastLesson(s), 2);
+});
+test('versão do cache acompanha a do app', async () => {
+  const { readFileSync } = await import('node:fs'), f = n => readFileSync(new URL('../' + n, import.meta.url), 'utf8');
+  const v = JSON.parse(f('package.json')).version.replace(/\.0$/, '');
+  assert.ok(f('sw.js').includes(`'ingles-${v}'`) && f('app.js').includes(`Versão ${v}`));
+});
+test('pular não conta como feita', () => {
+  const s = L.skipLesson(L.newState());
+  assert.deepEqual([s.next, s.toward, s.log.length], [2, 0, 0]);
+});
+test('mesma frase duas vezes no mesmo envio entra uma vez', () => {
+  assert.equal(L.finishLesson(L.newState(), { n: 1, now: T(1), phrases: [{ pt: 'a', en: 'Same' }, { pt: '', en: 'same' }] }).phrases.length, 1);
+});
+test('cada par tem um foco completo, usado no prompt', () => {
+  LESSONS.forEach((l, i) => { assert.ok(Object.values(l.focus).every(x => x.length > 3)); assert.equal(l.focus, LESSONS[i ^ 1].focus); });
+  assert.equal(new Set(LESSONS.map(l => l.focus.name)).size, 20);
+  assert.match(L.buildPrompt(LESSONS[1], 10, []), /Language focus: present simple/);
+});
 test('lições alternam e recomeçam depois da última', () => {
   LESSONS.forEach((l, i) => assert.equal(l.type, i % 2 ? 'conversa' : 'aula'));
-  assert.equal(L.lessonAt(LESSONS, LESSONS.length + 1).round, 2);
+  const again = L.lessonAt(LESSONS, 41);
+  assert.deepEqual([again.round, again.level, again.type, L.lessonAt(LESSONS, 56).title, L.lessonAt(LESSONS, 57).round], [2, 'B1', 'aula', LESSONS[39].title, 3]);
+  assert.match(L.buildPrompt(L.lessonAt(LESSONS, 42), 10, []), /more difficult/);
 });

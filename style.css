@@ -51,6 +51,11 @@ svg{display:block}
 .more{display:flex;flex-direction:column;gap:10px}.more .cta{background:var(--on);color:#fff;justify-content:space-between;padding:12px 22px}.mins{background:var(--sun);color:var(--on);border-radius:99px;padding:5px 12px;font-size:15px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.stats div{background:var(--card);border-radius:24px;padding:18px}.stats .wide{grid-column:1/-1;background:var(--blue);color:#fff}.stats b{display:block;font:750 32px/1.1 var(--display)}.stats .wide b{font-size:46px}.stats span{font-size:15px;color:var(--soft)}.stats .wide span{color:#fff}
 .road{height:18px;border-radius:9px;background:var(--line);overflow:hidden}.road i{display:block;height:100%;border-radius:9px;background:var(--coral)}
+h1:focus,.flash:focus{outline:none}
+.focus{background:var(--card);color:var(--ink);border-radius:30px;padding:20px;display:flex;flex-direction:column;gap:8px}.focus b{font:750 21px/1.15 var(--display)}
+.focus .no,.focus .yes{display:flex;gap:10px;align-items:baseline;font-weight:650}.focus p span{flex:none;width:58px;text-align:center;font-size:13px;font-weight:700;border-radius:9px;padding:2px 0;background:var(--line)}.focus .yes span{background:var(--mint);color:var(--on)}.focus .no{color:var(--soft)}
+.focus .ghost{margin-top:4px}.run>.plain{color:inherit;text-decoration-color:currentColor}
+@media(max-height:480px){.hero{flex:none;min-height:0}.hero .art{display:none}}
 /* durante */
 .run{color:#fff}
 body.run-aula{background:var(--blue)} body.run-conversa{background:var(--coral)}

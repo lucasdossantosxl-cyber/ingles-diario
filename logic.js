@@ -1,9 +1,10 @@
 // Regras do app, sem tela e sem armazenamento, para poder testar tudo.
+export const AIS = ['chatgpt', 'gemini', 'claude'];
 export const STEP = 5, GOAL = 7, FIRST_CAP = 30, MAX_CAP = 45;
 const GAPS = [0, 1, 3, 7, 14, 30]; // dias até rever, por caixa
 
 export const newState = () => ({
-  v: 2, ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
+  v: 2, from: 'A2', ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
   askCap: false, hold: false, done: {}, quick: [], phrases: [], log: [], session: null,
 });
 
@@ -16,7 +17,19 @@ export function addDays(iso, n) {
   return day(new Date(y, m - 1, d + n, 12).getTime());
 }
 
-export const lessonAt = (list, n) => ({ ...list[(n - 1) % list.length], n, round: Math.floor((n - 1) / list.length) + 1 });
+// Depois da última lição, repete só o nível B1, mais difícil. Nunca volta para o A2.
+export function lessonAt(list, n) {
+  const b1 = list.findIndex(l => l.level === 'B1'), size = list.length - b1, over = n - 1 - list.length;
+  return over < 0 ? { ...list[n - 1], n, round: 1 } : { ...list[b1 + over % size], n, round: 2 + Math.floor(over / size) };
+}
+export const lastLesson = s => s.log.findLast(x => x.n)?.n ?? s.next - 1; // com troca de nível, não é sempre a anterior
+const open = (done, n) => { while (done[n]) n++; return n; };
+export const skipLesson = s => ({ ...s, session: null, next: open(s.done, s.next + 1) });
+export function setLevel(s, list, level) {
+  const b1 = list.findIndex(l => l.level === 'B1') + 1, next = open(s.done, level === 'B1' ? b1 : 1);
+  if (level === 'B1' ? s.next >= b1 : s.next < b1 || next >= b1) return s;
+  return { ...s, session: null, next, from: s.log.length ? s.from : level };
+}
 export const doneOn = (s, date) => Object.values(s.done).some(d => d.date === date);
 
 // ---------- Relógio: usa a hora real, então não congela em segundo plano ----------
@@ -50,7 +63,7 @@ export function steps(lesson, minutes) {
   const list = [
     { t: 'Faça uma vez sem ler o texto', m: 3 },
     { t: 'Faça de novo, lendo o texto', m: 4 },
-    { t: 'Repita três frases em voz alta', m: 3 },
+    { t: 'Repita três frases em voz alta, com o foco de hoje', m: 3 },
     ...extra.slice(0, Math.max(0, Math.floor((minutes - 10) / 5))),
   ];
   const rest = minutes - list.reduce((a, x) => a + x.m, 0);
@@ -67,16 +80,19 @@ export function buildPrompt(lesson, minutes, phrases) {
   return [
     `You are my English speaking partner. I am a Brazilian IT professional, level ${lesson.level === 'B1' ? 'A2 moving to B1' : 'A2'}.`,
     `Situation: ${lesson.situation}`,
+    ...(lesson.round > 1 ? ['I already practised this situation. Use new details and make it more difficult.'] : []),
+    `Language focus: ${lesson.focus.en}. Example: “${lesson.focus.good}” Give me chances to use it, and correct it first.`,
     `We will talk by voice for about ${minutes} minutes.`,
     'Rules:',
-    '- Speak slowly, in short sentences. Use simple words.',
+    lesson.level === 'B1' ? '- Speak clearly and naturally, with contractions like “I’m” and “don’t”. Use common words.' : '- Speak slowly, in short sentences. Use simple words.',
     '- Ask one question at a time and wait for my answer.',
-    '- After each answer, correct only my most important mistake. Say the better sentence and ask me to repeat it.',
+    '- After each answer, correct only my most important mistake. If there is no mistake, just continue.',
+    lesson.level === 'B1' ? '- Say the better sentence and go back to the conversation. Ask me to repeat it only if I make the same mistake again.' : '- Say the better sentence and ask me to repeat it.',
     '- If I speak Portuguese, teach me how to say it in English.',
     '- Do not ask for real names or real company information.',
     ...rounds.map(r => '- ' + r),
     ...(phrases.length ? ['Help me use these phrases again:', ...phrases.map(p => `- ${p.en}`)] : []),
-    'Do not finish before I say “finish”. When I say “finish”, stop and write 3 useful phrases from our conversation. Use one line for each language, exactly like this:',
+    'Do not finish before I say “finish”. When I say “finish”, stop and write 3 useful phrases from our conversation, in correct and natural English. Use one line for each language, exactly like this:',
     'PT: (frase em português)',
     'EN: (phrase in English)',
     'Start now with your first question.',
@@ -122,7 +138,7 @@ export const status = p => p.box >= 5 ? 'dominada' : p.box >= 3 ? 'praticando' :
 
 function addPhrases(list, fresh, source, today, stamp) {
   const have = new Set(list.map(p => p.en.toLowerCase()));
-  const add = fresh.filter(p => p.en.trim() && !have.has(p.en.trim().toLowerCase()))
+  const add = fresh.filter(p => { const k = p.en.trim().toLowerCase(); return k && !have.has(k) && have.add(k); })
     .map((p, i) => ({ id: `${stamp}-${i}`, pt: p.pt.trim(), en: p.en.trim(), source, box: 1, due: addDays(today, 1), uses: 0 }));
   return [...list, ...add];
 }
@@ -142,7 +158,7 @@ export function finishLesson(s, { n, now, source, phrases = [], used = {} }) {
   if (n !== s.next || s.done[n]) return s; // um registro por lição: tocar duas vezes não conta duas
   const today = day(now), counts = !doneOn(s, today);
   const planned = s.session?.minutes ?? s.minutes, real = s.session ? Math.max(1, spent(s.session.startedAt, now)) : planned;
-  const r = { ...s, next: n + 1, session: null, done: { ...s.done, [n]: { date: today, planned, real } }, log: addLog(s, n % 2 ? 'aula' : 'conversa', now, real, planned, n) };
+  const r = { ...s, next: open(s.done, n + 1), session: null, done: { ...s.done, [n]: { date: today, planned, real } }, log: addLog(s, n % 2 ? 'aula' : 'conversa', now, real, planned, n) };
   r.phrases = addPhrases(applyRatings(s.phrases, used, today), phrases, source, today, now);
   if (!counts) return r;
   r.toward = s.toward + 1;
@@ -173,11 +189,13 @@ export const finishChallenge = (s, now) => ({ ...s, session: null, log: addLog(s
 export const challengeRound = (session, now) => { const m = (now - session.startedAt) / 60000; return m < 4 ? 0 : m < 7 ? 1 : 2; };
 
 export const B1_HOURS = 185; // meio da faixa da Cambridge: 170 a 200 horas do A2 ao B1
+export const B2_HOURS = 175; // do B1 ao B2: 150 a 200 horas
+export const goalHours = s => s.from === 'B1' ? B2_HOURS : B1_HOURS;
 export function progress(s, today) {
   const sum = l => l.reduce((a, x) => a + x.min, 0), from = addDays(today, -13), recent = s.log.filter(x => x.date >= from && x.date <= today);
   const first = s.log.reduce((a, x) => x.date < a ? x.date : a, today), total = sum(s.log);
   const span = Math.min(14, Math.round((Date.parse(today) - Date.parse(first)) / 864e5) + 1), pace = sum(recent) / span;
-  const left = B1_HOURS * 60 - total;
+  const left = goalHours(s) * 60 - total;
   return { total, today: sum(s.log.filter(x => x.date === today)), week: sum(s.log.filter(x => x.date >= addDays(today, -6) && x.date <= today)),
     lessons: Object.keys(s.done).length, mastered: s.phrases.filter(p => p.box >= 5).length,
     months: span >= 7 && pace > 0 && left > 0 ? Math.max(1, Math.round(left / pace / 30.4)) : null };
@@ -222,11 +240,13 @@ function upgrade(d) {
 }
 // Junta duas cópias (celular e computador) sem perder nem repetir nada.
 export function merge(a, b) {
+  if (!a.ai && !a.log.length) return { ...b, session: null }; // aparelho novo: vale a cópia inteira
   const size = s => Object.keys(s.done).length, [base, other] = size(b) > size(a) ? [b, a] : [a, b];
   const phrases = new Map();
   for (const p of [...base.phrases, ...other.phrases]) { const k = p.en.toLowerCase(), q = phrases.get(k); if (!q || p.uses > q.uses) phrases.set(k, { ...p, id: q?.id ?? p.id }); }
   const log = new Map([...other.log, ...base.log].map(x => [x.id, x]));
-  return { ...base, ai: a.ai ?? b.ai, time: a.time, done: { ...other.done, ...base.done }, next: Math.max(a.next, b.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
+  const done = { ...other.done, ...base.done };
+  return { ...base, ai: a.ai ?? b.ai, time: a.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
     phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at), session: null };
 }
 export function readBackup(text) {
@@ -235,9 +255,12 @@ export function readBackup(text) {
     && Number.isInteger(d.toward) && Array.isArray(d.quick) && d.done && typeof d.done === 'object' && Array.isArray(d.phrases)
     && d.phrases.every(p => ['id', 'pt', 'en', 'due', 'source'].every(k => typeof p[k] === 'string') && Number.isInteger(p.box));
   if (!ok) throw new Error('Arquivo inválido');
-  return { ...newState(), ...d, session: null };
+  return { ...newState(), ...d, session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
+    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time) ? d.time : '20:00', hold: d.hold === true, askCap: d.askCap === true };
 }
 export function readSaved(text) { // igual à cópia, mas mantém a lição em andamento
   if (!text) return newState();
-  return { ...readBackup(text), session: JSON.parse(text).session ?? null };
+  const s = readBackup(text), x = JSON.parse(text).session;
+  const ok = x && Number.isFinite(x.startedAt) && Number.isFinite(x.minutes) && Array.isArray(x.ids) && (x.type === 'desafio' ? x.phase === 'during' && Object.keys(s.done).length : x.n === s.next && ['during', 'after'].includes(x.phase));
+  return { ...s, session: ok ? x : null };
 }
