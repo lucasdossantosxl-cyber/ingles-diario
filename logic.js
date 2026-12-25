@@ -3,9 +3,11 @@ export const AIS = ['chatgpt', 'gemini', 'claude'];
 export const STEP = 5, GOAL = 7, FIRST_CAP = 30, MAX_CAP = 45;
 const GAPS = [0, 1, 3, 7, 14, 30]; // dias até rever, por caixa
 
+export const COURSE = 'https://www.udemy.com/course/domine-o-ingles-rapido/';
 export const newState = () => ({
   v: 2, from: 'A2', ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
   askCap: false, hold: false, done: {}, quick: [], phrases: [], log: [], session: null,
+  course: COURSE, plusTime: '12:30', away: null,
 });
 
 export function day(ms) { // dia no fuso do aparelho, não em UTC
@@ -180,6 +182,7 @@ export function finishQuick(s, { now, startedAt = now - 300000, ratings = {}, ph
 export function nextExtra(s, today) {
   const did = t => s.log.some(x => x.date === today && x.type === t);
   if (s.phrases.length >= 3 && !did('revisao')) return 'revisao';
+  if (Object.keys(s.done).length && !did('treino')) return 'treino';
   if (Object.keys(s.done).length && !did('desafio')) return 'desafio';
   return 'licao';
 }
@@ -187,6 +190,50 @@ export const reviewCards = (s, today) => [...duePhrases(s, today, 8), ...s.phras
 export const finishReview = (s, { now, startedAt, ratings }) =>
   ({ ...s, session: null, phrases: applyRatings(s.phrases, ratings, day(now)), log: addLog(s, 'revisao', now, spent(startedAt, now), 10) });
 export const finishChallenge = (s, now) => ({ ...s, session: null, log: addLog(s, 'desafio', now, spent(s.session.startedAt, now), 9) });
+// ---------- Outros estudos (Duolingo, curso, escuta): a pessoa decide o tempo ----------
+export const SOURCES = { duolingo: 'Duolingo', curso: 'Meu curso', ouvir: 'Ouvir inglês', outro: 'Outro estudo' };
+export const MAX_PLUS = 600; // 10 horas de uma vez já é engano
+export function addStudy(s, { src, min, now }) {
+  if (!Object.hasOwn(SOURCES, src) || !Number.isInteger(min) || min < 1 || min > MAX_PLUS) return s;
+  return { ...s, away: null, log: [...s.log, { id: `complemento-${now}`, type: 'complemento', at: now, date: day(now), min, src }] };
+}
+export const dropStudy = (s, id) => ({ ...s, log: s.log.filter(x => x.id !== id || x.type !== 'complemento') });
+// Voltou de um link: sugere o tempo que passou, se for um tempo possível.
+export function awayMinutes(s, now) {
+  const m = s.away ? spent(s.away.at, now) : 0;
+  return m >= 2 && m <= 180 ? m : 0;
+}
+export function httpsLink(x) { // nunca aceita javascript: nem http
+  try { const u = new URL(String(x).trim()); return u.protocol === 'https:' && u.href.length <= 500 ? u.href : null; } catch { return null; }
+}
+
+// ---------- Treino: três frases para ouvir e escrever, três erros comuns para reconhecer ----------
+export function training(s, list, now) {
+  let seed = now % 2147483647 || 1;
+  const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
+  const mix = l => l.map(x => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const here = lessonAt(list, s.next).focus, all = [...new Set(list.map(l => l.focus))], seen = [...new Set(list.filter((l, i) => s.done[i + 1]).map(l => l.focus))];
+  const pool = [...new Set([here, ...mix(seen), ...all.slice(all.indexOf(here)), ...all])];
+  const mine = mix(s.phrases.filter(p => p.en.length <= 90)).sort((a, b) => a.box - b.box).map(p => ({ en: p.en, pt: p.pt }));
+  const hear = [...mine, ...pool.map(f => ({ en: f.good, pt: '' }))].slice(0, 3);
+  return [...hear.map(p => ({ kind: 'ouvir', ...p })), ...pool.slice(0, 3).map(f => ({ kind: 'escolha', en: f.right, name: f.name, tip: f.tip, opts: mix([f.right, f.wrong]) }))];
+}
+const words = x => x.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
+export function compareText(typed, right) { // quais palavras da frase certa apareceram, na ordem
+  const a = words(typed.slice(0, 300)), b = words(right), t = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  const hit = new Set();
+  for (let i = 0, j = 0; i < a.length && j < b.length;) if (a[i] === b[j]) { hit.add(j); i++; j++; } else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++;
+  return { ok: a.length === b.length && hit.size === b.length, words: b.map((w, j) => ({ w, hit: hit.has(j) })) };
+}
+export const finishTraining = (s, { now, startedAt }) => ({ ...s, session: null, log: addLog(s, 'treino', now, spent(startedAt, now), 10) });
+// Conversa extra: guarda frases e tempo, sem mexer na lição do dia.
+export function finishTalk(s, { now, title, phrases = [], used = {} }) {
+  if (s.session?.type !== 'papo') return s;
+  const today = day(now);
+  return { ...s, session: null, log: addLog(s, 'papo', now, spent(s.session.startedAt, now), s.session.minutes),
+    phrases: addPhrases(applyRatings(s.phrases, used, today), phrases, `Conversa extra: ${title}`, today, now) };
+}
 export const challengeRound = (session, now) => { const m = (now - session.startedAt) / 60000; return m < 4 ? 0 : m < 7 ? 1 : 2; };
 
 export const B1_HOURS = 185; // meio da faixa da Cambridge: 170 a 200 horas do A2 ao B1
@@ -197,7 +244,8 @@ export function progress(s, today) {
   const first = s.log.reduce((a, x) => x.date < a ? x.date : a, today), total = sum(s.log);
   const span = Math.min(14, Math.round((Date.parse(today) - Date.parse(first)) / 864e5) + 1), pace = sum(recent) / span;
   const left = goalHours(s) * 60 - total;
-  return { total, today: sum(s.log.filter(x => x.date === today)), week: sum(s.log.filter(x => x.date >= addDays(today, -6) && x.date <= today)),
+  const plus = s.log.filter(x => x.type === 'complemento');
+  return { total, plus: sum(plus), plusWeek: sum(plus.filter(x => x.date >= addDays(today, -6) && x.date <= today)), today: sum(s.log.filter(x => x.date === today)), week: sum(s.log.filter(x => x.date >= addDays(today, -6) && x.date <= today)),
     lessons: Object.keys(s.done).length, mastered: s.phrases.filter(p => p.box >= 5).length,
     months: span >= 7 && pace > 0 && left > 0 ? Math.max(1, Math.round(left / pace / 30.4)) : null };
 }
@@ -223,8 +271,8 @@ const stampAt = (at, minutes) => {
   const f = x => day(x).replaceAll('-', '') + 'T' + String(x.getHours()).padStart(2, '0') + String(x.getMinutes()).padStart(2, '0') + '00';
   return [f(d), f(new Date(d.getTime() + minutes * 60000))];
 };
-export function calendarUrl(at, minutes, link, daily = true) {
-  const q = new URLSearchParams({ action: 'TEMPLATE', text: 'Inglês de hoje', details: link, dates: stampAt(at, minutes).join('/'), ...(daily ? { recur: 'RRULE:FREQ=DAILY' } : {}) });
+export function calendarUrl(at, minutes, link, daily = true, text = 'Inglês de hoje') {
+  const q = new URLSearchParams({ action: 'TEMPLATE', text, details: link, dates: stampAt(at, minutes).join('/'), ...(daily ? { recur: 'RRULE:FREQ=DAILY' } : {}) });
   return 'https://calendar.google.com/calendar/render?' + q;
 }
 export function icsFile(now, at, minutes, link, daily = true) {
@@ -247,10 +295,11 @@ export function merge(a, b) {
   for (const p of [...base.phrases, ...other.phrases]) { const k = p.en.toLowerCase(), q = phrases.get(k); if (!q || p.uses > q.uses) phrases.set(k, { ...p, id: q?.id ?? p.id }); }
   const log = new Map([...other.log, ...base.log].map(x => [x.id, x]));
   const done = { ...other.done, ...base.done };
-  return { ...base, ai: a.ai ?? b.ai, time: a.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
+  return { ...base, course: a.course, plusTime: a.plusTime, away: null, ai: a.ai ?? b.ai, time: a.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
     phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at), session: null };
 }
-const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio'];
+const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio', 'treino', 'papo', 'complemento'];
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const isDay = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x));
 export function readBackup(text) {
   const d = upgrade(JSON.parse(text));
@@ -263,15 +312,17 @@ export function readBackup(text) {
   const done = Object.fromEntries(Object.entries(d.done).filter(([n, x]) => /^[1-9]\d{0,4}$/.test(n) && isDay(x?.date))
     .map(([n, x]) => [n, { date: x.date, planned: int(x.planned, 5, MAX_CAP), real: x.real == null ? null : int(x.real, 1, 1440) }]));
   const ids = new Set(), log = d.log.filter(x => isDay(x.date) && Number.isFinite(x.at)).slice(-20000)
-    .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}) }));
+    .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
   const phrases = d.phrases.slice(-5000).map((p, i) => { let id = cut(p.id); if (ids.has(id)) id += '-' + i; ids.add(id);
     return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999) }; });
   return { v: 2, next: int(d.next, 1, 99999), minutes: d.minutes, toward: int(d.toward, 0, GOAL - 1), done, log, phrases, quick: d.quick.filter(isDay), session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
-    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(d.time) ? d.time : '20:00', hold: d.hold === true, askCap: d.askCap === true };
+    course: httpsLink(d.course) ?? COURSE, plusTime: TIME.test(d.plusTime) ? d.plusTime : '12:30', away: null,
+    time: TIME.test(d.time) ? d.time : '20:00', hold: d.hold === true, askCap: d.askCap === true };
 }
 export function readSaved(text) { // igual à cópia, mas mantém a lição em andamento
   if (!text) return newState();
   const s = readBackup(text), x = JSON.parse(text).session;
-  const ok = x && Number.isFinite(x.startedAt) && x.minutes >= 5 && x.minutes <= MAX_CAP && Array.isArray(x.ids) && (x.type === 'desafio' ? x.phase === 'during' && Object.keys(s.done).length : x.n === s.next && ['during', 'after'].includes(x.phase));
-  return { ...s, session: ok ? x : null };
+  const ok = x && Number.isFinite(x.startedAt) && x.minutes >= 5 && x.minutes <= MAX_CAP && Array.isArray(x.ids) && (x.type === 'papo' ? Number.isInteger(x.i) && x.i >= 0 && ['during', 'after'].includes(x.phase) : x.type === 'desafio' ? x.phase === 'during' && Object.keys(s.done).length : x.n === s.next && ['during', 'after'].includes(x.phase));
+  const w = JSON.parse(text).away;
+  return { ...s, session: ok ? x : null, away: w && Object.hasOwn(SOURCES, w.src ?? '') && Number.isFinite(w.at) ? { src: w.src, at: w.at } : null };
 }

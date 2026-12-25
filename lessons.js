@@ -84,3 +84,19 @@ export const STARTER = [
   { pt: 'Você pode repetir, por favor?', en: 'Can you say that again, please?' },
   { pt: 'Preciso de mais tempo para terminar.', en: 'I need more time to finish.' },
 ];
+
+// Conversas extras: a pessoa escolhe quando quiser falar mais. Não mudam a lição do dia.
+export const TALKS = [
+  ['A2', 'Um chamado de suporte', 'You are a coworker and your computer is very slow. I work in support and ask you questions to help.', 'You also have an urgent meeting in ten minutes.'],
+  ['A2', 'Senha que não funciona', 'You cannot sign in to your account. I help you step by step.', 'The first solution does not work.'],
+  ['A2', 'Primeiro dia no time', 'I am new in the team. You show me the team and ask about me.', 'You ask me to introduce myself to another person.'],
+  ['A2', 'Café com um colega', 'We are having coffee at work. We talk about the weekend and our plans.', 'You invite me to something and I cannot go.'],
+  ['A2', 'Status de uma tarefa', 'You are my team leader. You ask about my task: what is done, what is next and when it will be ready.', 'You need it one day earlier.'],
+  ['A2', 'Pedir um equipamento', 'I need a new monitor or headset. You work in the equipment team and ask me why I need it.', 'The item I want is not available.'],
+  ['B1', 'Sistema fora do ar', 'A service is down. You are a manager who needs an update. I explain what we know and what we are doing.', 'You ask for an exact time and I do not know it.'],
+  ['B1', 'Explicar para quem não é de TI', 'You do not work in IT. I explain a technical problem to you with simple words.', 'You did not understand and ask for a comparison with daily life.'],
+  ['B1', 'Entrevista de emprego', 'You interview me for an IT job. Ask about my experience, a difficult problem and how I solved it.', 'You ask about a mistake I made and what I learned.'],
+  ['B1', 'Prazo impossível', 'You want a new feature in two days. I explain why it is difficult and offer another plan.', 'You do not like my first plan.'],
+  ['B1', 'O que aprendemos com o erro', 'We talk after a problem in a system. You ask what happened, why, and how we can avoid it.', 'You disagree with my explanation.'],
+  ['B1', 'Mostrar uma ideia', 'I present an idea to improve our work. You ask about the benefits, the cost and the risks.', 'You have a cheaper idea and I defend mine.'],
+].map(([level, title, situation, twist]) => ({ type: 'conversa', level, title, situation, twist, extra: true }));

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../logic.js';
-import { LESSONS, STARTER, CHALLENGE } from '../lessons.js';
+import { LESSONS, STARTER, CHALLENGE, TALKS } from '../lessons.js';
 
 const T = (d, h = 12) => new Date(2026, 11, d, h).getTime();
 const run = (s, days) => days.reduce((a, d) => L.finishLesson(a, { n: a.next, now: T(d) }), s);
@@ -125,10 +125,12 @@ test('continuar evoluindo: revisão, desafio e depois lição', () => {
   const id = s.phrases[0].id;
   s = L.finishReview(s, { now: T(1), startedAt: T(1) - 240000, ratings: { [id]: true } });
   assert.deepEqual([s.phrases[0].box, s.phrases[0].uses, s.toward], [1, 1, 1]);
+  assert.equal(L.nextExtra(s, '2026-12-01'), 'treino');
+  s = L.finishTraining(s, { now: T(1), startedAt: T(1) - 240000 });
   assert.equal(L.nextExtra(s, '2026-12-01'), 'desafio');
   s = L.finishChallenge({ ...s, session: { startedAt: T(1) - 540000 } }, T(1));
   assert.equal(L.nextExtra(s, '2026-12-01'), 'licao');
-  assert.equal(L.progress(s, '2026-12-01').today, 10 + 4 + 9);
+  assert.equal(L.progress(s, '2026-12-01').today, 10 + 4 + 4 + 9);
 });
 test('desafio muda de rodada em 4 e 7 minutos', () => {
   const r = m => L.challengeRound({ startedAt: 0 }, m * 60000);
@@ -210,4 +212,45 @@ test('lições alternam e recomeçam depois da última', () => {
   const again = L.lessonAt(LESSONS, 41);
   assert.deepEqual([again.round, again.level, again.type, L.lessonAt(LESSONS, 56).title, L.lessonAt(LESSONS, 57).round], [2, 'B1', 'aula', LESSONS[39].title, 3]);
   assert.match(L.buildPrompt(L.lessonAt(LESSONS, 42), 10, []), /more difficult/);
+});
+
+test('outros estudos somam no total, mas não avançam a lição', () => {
+  let s = run(L.newState(), [1]); const before = L.progress(s, '2026-12-01').total;
+  s = L.addStudy(s, { src: 'curso', min: 90, now: T(1) });
+  assert.deepEqual([L.progress(s, '2026-12-01').total - before, L.progress(s, '2026-12-01').plus, s.next, s.toward], [90, 90, 2, 1]);
+  for (const bad of [{ src: 'x', min: 5 }, { src: 'curso', min: 0 }, { src: 'curso', min: 601 }, { src: 'curso', min: 1.5 }]) assert.equal(L.addStudy(s, { ...bad, now: T(2) }), s);
+  assert.equal(L.readBackup(JSON.stringify(s)).log.at(-1).src, 'curso');
+  assert.equal(L.progress(L.dropStudy(s, s.log.at(-1).id), '2026-12-01').plus, 0);
+  assert.equal(L.dropStudy(s, s.log[0].id).log.length, 2);
+});
+test('voltar de um link sugere o tempo só quando faz sentido', () => {
+  const at = m => L.awayMinutes({ away: { at: T(1) - m * 60000 } }, T(1));
+  assert.deepEqual([at(1), at(25), at(300), L.awayMinutes({ away: null }, T(1))], [0, 25, 0, 0]);
+});
+test('link do curso só aceita https', () => {
+  assert.deepEqual(['javascript:alert(1)', 'http://a.com', 'data:text/html,x', '', 'https://a.com/x'].map(L.httpsLink), [null, null, null, null, 'https://a.com/x']);
+  assert.equal(L.readBackup(JSON.stringify({ ...L.newState(), course: 'javascript:alert(1)' })).course, L.COURSE);
+});
+test('treino mistura escuta e gramática e funciona sem frases salvas', () => {
+  for (const s of [L.newState(), { ...run(L.newState(), [1, 2, 3]), next: 41 }]) for (let k = 0; k < 50; k++) {
+    const t = L.training(s, LESSONS, T(1) + k);
+    assert.deepEqual(t.map(x => x.kind), ['ouvir', 'ouvir', 'ouvir', 'escolha', 'escolha', 'escolha']);
+    assert.equal(new Set(t.slice(3).map(x => x.name)).size, 3);
+    t.slice(3).forEach(x => assert.ok(x.opts.includes(x.en) && new Set(x.opts).size === 2));
+  }
+  assert.ok(new Set(seq(20).map(k => L.training(L.newState(), LESSONS, T(1) + k)[3].opts[0])).size > 1);
+});
+test('ditado ignora pontuação e aponta a palavra que faltou', () => {
+  assert.equal(L.compareText("i'm going to test it today", 'I’m going to test it today.').ok, true);
+  const r = L.compareText('I going to test it', 'I’m going to test it today.');
+  assert.deepEqual([r.ok, r.words.filter(x => !x.hit).map(x => x.w)], [false, ["i'm", 'today']]);
+  assert.equal(L.compareText('a b extra c', 'a b c').ok, false);
+});
+test('conversa extra guarda frases e tempo sem mexer na lição', () => {
+  let s = { ...L.newState(), session: { type: 'papo', i: 1, startedAt: T(1) - 600000, minutes: 10, ids: [], phase: 'after' } };
+  assert.equal(L.readSaved(JSON.stringify(s)).session.type, 'papo');
+  s = L.finishTalk(s, { now: T(1), title: 'X', phrases: [{ pt: 'a', en: 'Hello' }] });
+  assert.deepEqual([s.next, s.toward, s.phrases.length, s.log[0].type, s.log[0].min, s.session], [1, 0, 1, 'papo', 10, null]);
+  assert.equal(L.finishTalk(s, { now: T(1), title: 'X' }), s);
+  assert.deepEqual([TALKS.filter(t => t.level === 'A2').length, TALKS.length], [6, 12]);
 });

@@ -1,5 +1,5 @@
 // A cada versão publicada, mude o nome do CACHE (o teste confere).
-const CACHE = 'ingles-0.3.1', FILES = ['./', 'index.html', 'app.js', 'logic.js', 'lessons.js', 'art.js', 'store.js', 'style.css', 'icon.svg', 'icon-192.png', 'manifest.webmanifest'];
+const CACHE = 'ingles-0.4', FILES = ['./', 'index.html', 'app.js', 'logic.js', 'lessons.js', 'art.js', 'store.js', 'style.css', 'icon.svg', 'icon-192.png', 'manifest.webmanifest'];
 addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('ingles-') && x !== CACHE).map(x => caches.delete(x)))).then(() => clients.claim())));
 addEventListener('fetch', e => {
