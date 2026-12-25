@@ -254,3 +254,25 @@ test('conversa extra guarda frases e tempo sem mexer na lição', () => {
   assert.equal(L.finishTalk(s, { now: T(1), title: 'X' }), s);
   assert.deepEqual([TALKS.filter(t => t.level === 'A2').length, TALKS.length], [6, 12]);
 });
+
+test('sincronizar: dois aparelhos chegam ao mesmo resultado e param de gravar', () => {
+  const touch = (s, c) => ({ ...s, changed: c }), base = { ...L.newState(), ai: 'claude' };
+  let phone = touch(L.finishLesson(base, { n: 1, now: T(1), source: 'x', phrases: [{ pt: 'a', en: 'One' }] }), 10);
+  let pc = touch(L.addStudy({ ...base, time: '07:30' }, { src: 'curso', min: 30, now: T(1, 9) }), 20);
+  let cloud = L.syncWith(phone, null).text;
+  const r = L.syncWith(pc, cloud); pc = r.state; cloud = r.text; assert.equal(r.changed, true);
+  const q = L.syncWith(phone, cloud); phone = q.state; assert.equal(q.changed, false);
+  assert.equal(L.cloudText(phone), L.cloudText(pc));
+  assert.deepEqual([phone.next, phone.time, phone.log.length, phone.phrases.length], [2, '07:30', 2, 1]);
+});
+test('sincronizar: o que foi apagado não volta', () => {
+  const a = L.addStudy(L.finishLesson({ ...L.newState(), ai: 'claude' }, { n: 1, now: T(1), source: 'x', phrases: [{ pt: 'a', en: 'One' }] }), { src: 'curso', min: 30, now: T(1) });
+  const cut = { ...L.dropStudy(L.dropPhrase(a, a.phrases[0].id), 'complemento-' + T(1)), changed: 5 };
+  for (const s of [L.syncWith(cut, L.cloudText(a)).state, L.syncWith(a, L.cloudText(cut)).state]) assert.deepEqual([s.phrases.length, s.log.length, s.next], [0, 1, 2]);
+});
+test('sincronizar: não interrompe a lição aberta, a menos que ela já tenha sido feita no outro', () => {
+  const base = { ...L.newState(), ai: 'claude' }, open = { ...base, session: { n: 1, startedAt: 1, minutes: 10, ids: [], phase: 'during' } };
+  assert.equal(L.syncWith(open, L.cloudText({ ...base, time: '07:00', changed: 9 })).state.session.n, 1);
+  assert.equal(L.syncWith(open, L.cloudText(L.finishLesson(base, { n: 1, now: T(1) }))).state.session, null);
+  assert.throws(() => L.syncWith(base, '{"lixo":1}'));
+});

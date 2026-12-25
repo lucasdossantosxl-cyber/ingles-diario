@@ -8,6 +8,7 @@ export const newState = () => ({
   v: 2, from: 'A2', ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
   askCap: false, hold: false, done: {}, quick: [], phrases: [], log: [], session: null,
   course: COURSE, plusTime: '12:30', away: null,
+  changed: 0, gone: [],
 });
 
 export function day(ms) { // dia no fuso do aparelho, não em UTC
@@ -197,7 +198,10 @@ export function addStudy(s, { src, min, now }) {
   if (!Object.hasOwn(SOURCES, src) || !Number.isInteger(min) || min < 1 || min > MAX_PLUS) return s;
   return { ...s, away: null, log: [...s.log, { id: `complemento-${now}`, type: 'complemento', at: now, date: day(now), min, src }] };
 }
-export const dropStudy = (s, id) => ({ ...s, log: s.log.filter(x => x.id !== id || x.type !== 'complemento') });
+// O que foi apagado fica anotado, senão voltaria do outro aparelho.
+const bury = (s, id) => [...new Set([...s.gone, id])].slice(-3000);
+export const dropStudy = (s, id) => ({ ...s, gone: bury(s, id), log: s.log.filter(x => x.id !== id || x.type !== 'complemento') });
+export const dropPhrase = (s, id) => ({ ...s, gone: bury(s, id), phrases: s.phrases.filter(x => x.id !== id) });
 // Voltou de um link: sugere o tempo que passou, se for um tempo possível.
 export function awayMinutes(s, now) {
   const m = s.away ? spent(s.away.at, now) : 0;
@@ -290,13 +294,16 @@ function upgrade(d) {
 // Junta duas cópias (celular e computador) sem perder nem repetir nada.
 export function merge(a, b) {
   if (!a.ai && !a.log.length) return { ...b, session: null }; // aparelho novo: vale a cópia inteira
-  const size = s => Object.keys(s.done).length, [base, other] = size(b) > size(a) ? [b, a] : [a, b];
+  // Progresso vem de quem fez mais lições; escolhas (hora, IA, curso) vêm de quem mexeu por último.
+  const size = s => Object.keys(s.done).length, [newer, older] = b.changed > a.changed ? [b, a] : [a, b];
+  const [base, other] = size(older) > size(newer) ? [older, newer] : [newer, older];
+  const gone = [...new Set([...a.gone, ...b.gone])].sort().slice(-3000), dead = new Set(gone);
   const phrases = new Map();
-  for (const p of [...base.phrases, ...other.phrases]) { const k = p.en.toLowerCase(), q = phrases.get(k); if (!q || p.uses > q.uses) phrases.set(k, { ...p, id: q?.id ?? p.id }); }
-  const log = new Map([...other.log, ...base.log].map(x => [x.id, x]));
+  for (const p of [...newer.phrases, ...older.phrases]) { if (dead.has(p.id)) continue; const k = p.en.toLowerCase(), q = phrases.get(k); if (!q || p.uses > q.uses) phrases.set(k, { ...p, id: q?.id ?? p.id }); }
+  const log = new Map([...other.log, ...base.log].filter(x => !dead.has(x.id)).map(x => [x.id, x]));
   const done = { ...other.done, ...base.done };
-  return { ...base, course: a.course, plusTime: a.plusTime, away: null, ai: a.ai ?? b.ai, time: a.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
-    phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at), session: null };
+  return { ...base, gone, changed: Math.max(a.changed, b.changed), course: newer.course, plusTime: newer.plusTime, away: null, ai: newer.ai ?? older.ai, time: newer.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
+    phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)), session: null };
 }
 const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio', 'treino', 'papo', 'complemento'];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -315,7 +322,8 @@ export function readBackup(text) {
     .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
   const phrases = d.phrases.slice(-5000).map((p, i) => { let id = cut(p.id); if (ids.has(id)) id += '-' + i; ids.add(id);
     return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999) }; });
-  return { v: 2, next: int(d.next, 1, 99999), minutes: d.minutes, toward: int(d.toward, 0, GOAL - 1), done, log, phrases, quick: d.quick.filter(isDay), session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
+  return { v: 2, changed: Number.isFinite(d.changed) && d.changed > 0 ? d.changed : 0, gone: Array.isArray(d.gone) ? d.gone.filter(x => typeof x === 'string').slice(-3000).map(cut) : [],
+    next: int(d.next, 1, 99999), minutes: d.minutes, toward: int(d.toward, 0, GOAL - 1), done, log, phrases, quick: d.quick.filter(isDay), session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
     course: httpsLink(d.course) ?? COURSE, plusTime: TIME.test(d.plusTime) ? d.plusTime : '12:30', away: null,
     time: TIME.test(d.time) ? d.time : '20:00', hold: d.hold === true, askCap: d.askCap === true };
 }
@@ -325,4 +333,15 @@ export function readSaved(text) { // igual à cópia, mas mantém a lição em a
   const ok = x && Number.isFinite(x.startedAt) && x.minutes >= 5 && x.minutes <= MAX_CAP && Array.isArray(x.ids) && (x.type === 'papo' ? Number.isInteger(x.i) && x.i >= 0 && ['during', 'after'].includes(x.phase) : x.type === 'desafio' ? x.phase === 'during' && Object.keys(s.done).length : x.n === s.next && ['during', 'after'].includes(x.phase));
   const w = JSON.parse(text).away;
   return { ...s, session: ok ? x : null, away: w && Object.hasOwn(SOURCES, w.src ?? '') && Number.isFinite(w.at) ? { src: w.src, at: w.at } : null };
+}
+
+// ---------- Nuvem: junta o aparelho com a cópia guardada, sem interromper a lição aberta ----------
+const plain = x => JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(n => [n, v[n]])) : v);
+export const cloudText = s => plain({ ...s, session: null, away: null });
+export function syncWith(local, text) {
+  if (!text) return { state: local, text: cloudText(local), changed: true };
+  const far = readBackup(text), m = merge(local, far), x = local.session;
+  const open = x && (['desafio', 'papo'].includes(x.type) || x.n === m.next) ? x : null;
+  const state = { ...m, session: open, away: local.away }, out = cloudText(state);
+  return { state, text: out, changed: out !== cloudText(far) };
 }
