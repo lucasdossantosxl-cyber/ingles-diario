@@ -1,0 +1,56 @@
+name: App
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+    inputs:
+      release: { description: 'Gerar também o AAB assinado para a Play Store', type: boolean, default: false }
+permissions: { contents: read }
+concurrency: { group: 'app-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:web && npx cap sync android
+      - name: Arquivos que não ficam no repositório
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json; else echo "::warning::Sem GOOGLE_SERVICES_JSON: o app abre, mas o login Google não funciona."; fi
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > android/app/debug.keystore; else echo "::warning::Sem DEBUG_KEYSTORE_BASE64: cada APK sai com outra assinatura."; fi
+      - run: cd android && ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v7
+        with: { name: ingles-de-hoje-apk, path: android/app/build/outputs/apk/debug/app-debug.apk, if-no-files-found: error }
+      - name: AAB para a Play Store
+        if: inputs.release
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          test -n "$RELEASE_KEYSTORE_BASE64" && test -n "$RELEASE_STORE_PASSWORD" || { echo "::error::Faltam os secrets de release"; exit 1; }
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+          cd android && ./gradlew bundleRelease --no-daemon; rm -f app/release.keystore
+      - uses: actions/upload-artifact@v7
+        if: inputs.release
+        with: { name: ingles-de-hoje-aab, path: android/app/build/outputs/bundle/release/app-release.aab, if-no-files-found: error }
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build:web && npx cap sync ios
+      - name: Compilar para o simulador, sem assinatura
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
