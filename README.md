@@ -1,14 +1,27 @@
 # Inglês de hoje
 
-App pessoal: uma tarefa de inglês por dia, alternando aula e conversa por voz com IA.
+<img src="icon-192.png" width="96" alt="Ícone do app: um balão de conversa com um sinal de feito">
 
-- Rodar: `npm start` e abrir http://localhost:4173
-- Testar: `npm test`
-- `lessons.js` tem as lições, `logic.js` as regras, `store.js` o armazenamento, `app.js` as telas.
+Uma tarefa de inglês por dia, alternando aula e conversa por voz com IA. Feito para quem trabalha em TI e quer sair do A2.
 
-Os dados ficam no aparelho. Quem entra com Google também guarda uma cópia no Firestore (`cloud.js`), protegida por `firestore.rules`.
+## Usar
+- **No navegador:** https://lucasdossantosxl-cyber.github.io/ingles-diario/
+- **No Android:** baixe o APK em [Releases](https://github.com/lucasdossantosxl-cyber/ingles-diario/releases/latest), toque no arquivo e em **Instalar**. É uma versão de teste, fora da Play Store.
+- **No iPhone:** por enquanto, use o site. O projeto do app já compila, mas ainda não está na App Store.
 
-- Testar no navegador: `npm run e2e` (usa um Chrome separado; aceita um endereço, para testar o site publicado).
+## O que tem
+- 40 lições do A2 ao B1, cada uma com um foco de gramática.
+- Conversa por voz no ChatGPT, Gemini ou Claude, com o prompt pronto.
+- Treino de escuta e gramática, revisão das suas frases e 12 conversas extras.
+- Tempo que sobe aos poucos: 5 minutos a mais a cada 7 lições feitas.
+- Funciona sem conta e sem internet. As aulas, a conversa com a IA e o login precisam de internet.
+
+Os dados ficam no aparelho. Quem entra com Google também guarda uma cópia no Firestore, protegida por `firestore.rules`. Hoje a conta só está liberada para o dono do projeto. Veja a [política de privacidade](https://lucasdossantosxl-cyber.github.io/ingles-diario/privacidade.html).
+
+## Para quem vai mexer no código
+- Rodar no computador: `npm start` e abrir http://localhost:4173. Esse endereço só funciona no computador onde o comando está rodando.
+- Testar as regras: `npm test`. Testar no navegador: `npm run e2e` (usa um Chrome separado; aceita um endereço, para testar o site publicado).
+- `lessons.js` tem as lições, `logic.js` as regras, `store.js` o armazenamento, `cloud.js` a conta e `app.js` as telas.
 
 ## App para Android e iPhone
 
