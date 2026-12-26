@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Inglês de hoje</string>
+    <string name="title_activity_main">Inglês de hoje</string>
+    <string name="package_name">com.lucassantos.inglesdiario</string>
+    <string name="custom_url_scheme">com.lucassantos.inglesdiario</string>
+</resources>
