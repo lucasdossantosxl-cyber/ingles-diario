@@ -2,11 +2,12 @@ import * as L from './logic.js';
 import { LESSONS, STARTER, CHALLENGE, TALKS } from './lessons.js';
 import * as store from './store.js';
 import * as cloud from './cloud.js';
+import * as device from './platform.js';
 import { ART, ICON } from './art.js';
 
 const $ = q => document.querySelector(q), app = $('#app'), sheet = $('#sheet');
 const AI = { chatgpt: ['ChatGPT', 'https://chatgpt.com/'], gemini: ['Gemini', 'https://gemini.google.com/app'], claude: ['Claude', 'https://claude.ai/new'] };
-const LINK = location.origin + location.pathname;
+const LINK = device.link;
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const now = () => Date.now(), today = () => L.day(now());
 
@@ -46,7 +47,7 @@ async function sync() {
   syncing = false; const n = $('#cloudnote'); if (n) n.textContent = cloudNote;
   if (again) { again = false; soon(); }
 }
-const account = () => `<div class="block" id="account"><label>Sua conta <small>Leva o progresso sozinho entre celular e computador.</small></label>${cloud.who() ? `<p><b>${esc(cloud.who().email)}</b></p><p class="note" id="cloudnote" role="status">${esc(cloudNote || 'Conectando.')}</p><div class="two"><button class="ghost" data-do="syncnow">Sincronizar</button><button class="ghost" data-do="leave">Sair</button></div><button class="plain" data-do="erase">Apagar meus dados da nuvem</button>` : `<button class="ghost" data-do="enter">Entrar com Google</button>`}</div>`;
+const account = () => `<div class="block" id="account"><label>Sua conta <small>Leva o progresso sozinho entre celular e computador.</small></label>${cloud.who() ? `<p><b>${esc(cloud.who().email)}</b></p><p class="note" id="cloudnote" role="status">${esc(cloudNote || 'Conectando.')}</p><div class="two"><button class="ghost" data-do="syncnow">Sincronizar</button><button class="ghost" data-do="leave">Sair</button></div><button class="plain" data-do="erase">Apagar minha conta e dados da nuvem</button>` : `<button class="ghost" data-do="enter">Entrar com Google</button>`}</div>`;
 
 function toast(t) { const e = $('#toast'); e.textContent = t; clearTimeout(toast.t); if (e.matches('.on')) e.hidePopover?.(); e.showPopover?.(); /* por cima até da janela aberta */ void e.offsetWidth; e.classList.add('on'); toast.t = setTimeout(() => { e.classList.remove('on'); toast.t = setTimeout(() => e.hidePopover?.(), 400); }, 2600); }
 function copy(text) { // síncrono: precisa terminar antes de o outro app abrir
@@ -70,11 +71,7 @@ function welcomeBack() {
   const m = L.awayMinutes(S, now()), src = S.away.src; save({ ...S, away: null });
   if (m) { P.src = src; P.min = m; DO.plus(); toast(`Você ficou ${hm(m)} fora. Confira e some.`); }
 }
-function say(text, rate = .9) {
-  if (!('speechSynthesis' in window)) return toast('Este navegador não lê em voz alta.');
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = rate; speechSynthesis.speak(u);
-}
+const say = (text, rate = .9) => device.speak(text, rate).catch(() => toast('Não consegui ler em voz alta aqui.'));
 function beep() {
   if (!audio) return;
   [0, .25, .5].forEach((t, i) => { const o = audio.createOscillator(), g = audio.createGain(), at = audio.currentTime + t; o.frequency.value = 520 + i * 130; g.gain.setValueAtTime(.2, at); g.gain.exponentialRampToValueAtTime(.001, at + .22); o.connect(g).connect(audio.destination); o.start(at); o.stop(at + .25); });
@@ -160,6 +157,15 @@ function route() {
   if (!extra && (L.doneOn(S, today()) || S.quick.includes(today()))) return 'done';
   return 'home';
 }
+// Botão voltar do Android. Devolve false quando não há para onde voltar.
+function goBack() {
+  if (sheet.open) sheet.close();
+  else if (shown === 'after') DO.back();
+  else if (['quick', 'train'].includes(shown)) DO.cancel();
+  else if (shown === 'home' && extra) { extra = false; render(); }
+  else return false;
+  return true;
+}
 let shown;
 function render(keepScroll) {
   const r = route(), was = document.activeElement?.dataset, moved = shown && !keepScroll; shown = r;
@@ -191,9 +197,9 @@ function finish(phrases) {
 }
 function open(html) { sheet.innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); }
 const head = t => `<header class="top"><h2>${t}</h2><button class="ico" data-do="close" aria-label="Fechar">${ICON.close}</button></header>`;
-function file(name, type, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+const file = (...a) => device.file(...a).catch(() => toast('Não consegui criar o arquivo.'));
 const dailyUrl = () => L.calendarUrl(L.nextAt(now(), S.time), S.minutes, LINK);
-const reminder = () => `<div class="block" id="reminder"><label for="rtime">Quando você quer estudar?</label>${chips(TIMES, S.time, 'when')}<input type="time" id="rtime" aria-label="Outro horário" value="${esc(S.time)}"><div class="two"><a class="ghost" id="gcal" href="${esc(dailyUrl())}" target="_blank" rel="noopener">Google Agenda</a><button class="ghost" data-do="ics">Outra agenda</button></div><p class="note">Antes de salvar, confira se aparece “Todos os dias”. Se não aparecer, mude a repetição ali mesmo. Um segundo aviso, para outros estudos, fica em “Outros estudos”.${location.hostname === 'localhost' ? ' Este é um teste no computador: crie o lembrete só depois que o app estiver publicado.' : ''}</p></div>`;
+const reminder = () => `<div class="block" id="reminder"><label for="rtime">Quando você quer estudar?</label>${chips(TIMES, S.time, 'when')}<input type="time" id="rtime" aria-label="Outro horário" value="${esc(S.time)}">${device.NATIVE ? `<button class="row" role="switch" aria-checked="${device.reminding()}" data-do="notify"><span>Avisar todo dia neste celular</span><span class="switch"></span></button>` : `<div class="two"><a class="ghost" id="gcal" href="${esc(dailyUrl())}" target="_blank" rel="noopener">Google Agenda</a><button class="ghost" data-do="ics">Outra agenda</button></div><p class="note">Antes de salvar, confira se aparece “Todos os dias”. Se não aparecer, mude a repetição ali mesmo. Um segundo aviso, para outros estudos, fica em “Outros estudos”.${location.hostname === 'localhost' ? ' Este é um teste no computador: crie o lembrete só depois que o app estiver publicado.' : ''}</p>`}</div>`;
 
 const DO = {
   ai: d => { draft.ai = d.k; document.querySelectorAll('[data-do=ai]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === d.k)); if (sheet.open) { save({ ...S, ai: d.k }); render(); } },
@@ -206,7 +212,8 @@ const DO = {
   pace: d => { const m = +d.v; if (S.ai) { save(L.setMinutes(S, m)); render(true); DO.settings(); } else { draft.min = m; document.querySelectorAll('[data-do=pace]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); } },
   level: d => { if (S.ai) { const n = L.setLevel(S, LESSONS, d.v); if (n === S) return L.lessonAt(LESSONS, S.next).level === d.v || toast('Você já terminou as lições desse nível.'); save(n); draft = {}; render(true); DO.settings(); } else { draft.level = d.v; document.querySelectorAll('[data-do=level]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); } },
   pass: () => { if (!confirm('Pular esta lição? Ela não conta como feita.')) return; save(L.skipLesson(S)); draft = {}; render(); },
-  when: d => { save({ ...S, time: d.v }); $('#reminder').outerHTML = reminder(); },
+  notify: async () => { const on = await device.remind(!device.reminding(), S.time).catch(() => false); $('#reminder').outerHTML = reminder(); toast(on ? `Aviso ligado para ${S.time}.` : 'Aviso desligado. Se você não desligou, libere as notificações do app no celular.'); },
+  when: d => { save({ ...S, time: d.v }); if (device.reminding()) device.remind(true, S.time); $('#reminder').outerHTML = reminder(); },
   later: () => { const t = now(), night = L.nextAt(t, '20:00'), opts = [['Daqui a 1 hora', t + 3600e3], ['Daqui a 3 horas', t + 3 * 3600e3], ...(L.day(night) === today() ? [['Hoje à noite, 20:00', night]] : [])];
     open(head('Estudar mais tarde') + `<p class="note">Cria um aviso só para hoje. Seu lembrete diário não muda.</p><div class="block">${opts.map(([n, at]) => `<div class="phrase"><div><b>${n}</b></div><a class="ghost" href="${esc(L.calendarUrl(at, S.minutes, LINK, false))}" target="_blank" rel="noopener">Google</a><button class="ghost" data-do="once" data-at="${at}">Outra</button></div>`).join('')}</div><button class="plain" data-do="remind">Mudar o lembrete diário</button>`); },
   once: d => file('ingles-mais-tarde.ics', 'text/calendar', L.icsFile(now(), +d.at, S.minutes, LINK, false)),
@@ -286,13 +293,13 @@ const DO = {
     } catch (e) { if (!/popup-closed|cancelled-popup/.test(e.code)) toast(WHY[e.code] ?? 'Não consegui entrar agora. Tente de novo.'); } },
   syncnow: () => sync(),
   leave: async () => { if (!confirm('Sair da conta? Seu progresso continua neste aparelho.')) return; try { await cloud.leave(); cloudNote = ''; DO.settings(); } catch { toast('Não consegui sair agora.'); } },
-  erase: async () => { if (!confirm('Apagar seus dados da nuvem e sair da conta? O progresso deste aparelho continua aqui.')) return; try { await cloud.erase(); cloudNote = ''; DO.settings(); toast('Dados apagados da nuvem.'); } catch { toast('Não consegui apagar agora.'); } },
+  erase: async () => { if (!confirm('Apagar seus dados e sua conta da nuvem? O progresso deste aparelho continua aqui.')) return; try { const all = await cloud.erase(); cloudNote = ''; DO.settings(); toast(all ? 'Dados e conta apagados da nuvem.' : 'Dados apagados. Para apagar também a conta, entre e apague de novo.'); } catch { toast('Não consegui apagar agora.'); } },
   settings: () => { cloud.warm().catch(() => {}); open(head('Ajustes') + account() + reminder() + `<div class="block"><label>IA para conversar</label><div class="pick">${Object.entries(AI).map(([k, [n]]) => `<button data-do="ai" data-k="${k}" aria-pressed="${S.ai === k}">${n}<span class="dot"></span></button>`).join('')}</div></div>
     <div class="block"><label>Nível das lições</label>${chips(LEVELS, L.lessonAt(LESSONS, S.next).level, 'level', 'min')}</div>
     <div class="block"><label>Minutos por dia</label>${chips([...PACE, [45, 'Máximo']], S.minutes, 'pace', 'min')}</div>
     <button class="row" role="switch" aria-checked="${S.hold}" data-do="hold"><span>Ficar em ${S.minutes} minutos</span><span class="switch"></span></button>
-    <div class="block"><label>Cópia de segurança <small>Um arquivo seu, para guardar ou levar sem conta.</small></label><div class="two"><button class="ghost" data-do="export">Salvar cópia</button><button class="ghost" data-do="import">Trazer cópia</button></div></div>${installer ? '<button class="cta" data-do="install">Instalar como app</button>' : iPhone ? '<p class="note">No iPhone, continue usando pelo navegador por enquanto. O ícone na tela inicial guarda um progresso separado, a menos que você entre na conta.</p>' : ''}<p class="note">Versão 0.5</p>`); },
-  hold: () => { save({ ...S, hold: !S.hold }); render(true); $('[role=switch]').setAttribute('aria-checked', S.hold); },
+    <div class="block"><label>Cópia de segurança <small>Um arquivo seu, para guardar ou levar sem conta.</small></label><div class="two"><button class="ghost" data-do="export">Salvar cópia</button><button class="ghost" data-do="import">Trazer cópia</button></div></div>${installer ? '<button class="cta" data-do="install">Instalar como app</button>' : iPhone && !device.NATIVE ? '<p class="note">No iPhone, continue usando pelo navegador por enquanto. O ícone na tela inicial guarda um progresso separado, a menos que você entre na conta.</p>' : ''}<p class="note">Versão 0.6 · <a href="${LINK}privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>`); },
+  hold: () => { save({ ...S, hold: !S.hold }); render(true); $('[data-do=hold]').setAttribute('aria-checked', S.hold); },
   export: () => file(`ingles-${today()}.json`, 'application/json', JSON.stringify({ ...S, session: null }, null, 1)),
   import: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { if (i.files[0].size > 1e7) throw Error('grande demais'); const d = L.readBackup(await i.files[0].text()); if (!confirm(`Juntar a cópia com o que já está aqui? Ela está na lição ${d.next}, com ${d.phrases.length} frases. Nada será apagado.`)) return; save(L.merge(S, d)); draft = {}; sheet.close(); render(); toast('Pronto, tudo junto.'); } catch { toast('Esse arquivo não é uma cópia do app.'); } }; i.click(); },
 };
@@ -304,12 +311,12 @@ document.addEventListener('input', e => {
   if (['en', 'pt', 'paste'].includes(e.target.id)) keepDraft();
   if (e.target.id === 'dict') { draft.dict = e.target.value; keepDraft(); }
   if (e.target.id === 'ptime' && e.target.value) { save({ ...S, plusTime: e.target.value }); $('#pcal').href = plusUrl(); }
-  if (e.target.id === 'rtime' && e.target.value) { save({ ...S, time: e.target.value }); $('#gcal').href = dailyUrl(); document.querySelectorAll('[data-do=when]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.time)); }
+  if (e.target.id === 'rtime' && e.target.value) { save({ ...S, time: e.target.value }); if (device.reminding()) device.remind(true, S.time); if ($('#gcal')) $('#gcal').href = dailyUrl(); document.querySelectorAll('[data-do=when]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === S.time)); }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; soon(300); welcomeBack(); if (shown === 'during' && route() === 'during') paint(); else if (route() !== shown) render(); });
 addEventListener('storage', e => { if (store.isOurs(e)) try { S = store.read() ?? S; render(); } catch {} }); // outra aba mudou
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+device.start(goBack);
 addEventListener('online', () => soon(300));
 if (cloud.linked()) cloud.resume().then(u => u ? sync() : toast('Entre de novo na sua conta, em Ajustes.')).catch(() => {});
 else if (!S.ai) cloud.warm().catch(() => {});

@@ -11,7 +11,7 @@ const ws = new WebSocket(t.webSocketDebuggerUrl); await new Promise(r => ws.onop
 const FAKE = {
   app: 'export const initializeApp = c => c;',
   auth: `const g = k => JSON.parse(localStorage.getItem(k)); const a = { get currentUser() { return g('NUVEM-user'); }, authStateReady: async () => {} };
-    export const getAuth = () => a; export class GoogleAuthProvider { setCustomParameters() {} } export const signOut = async () => localStorage.removeItem('NUVEM-user');
+    export const getAuth = () => a; export class GoogleAuthProvider { setCustomParameters() {} } export const deleteUser = async () => {}; export const signOut = async () => localStorage.removeItem('NUVEM-user');
     export const signInWithPopup = async () => { const u = { uid: localStorage.getItem('NUVEM-uid') || 'eu', email: 'teste@example.com' }; localStorage.setItem('NUVEM-user', JSON.stringify(u)); return { user: u }; };`,
   'firestore-lite': `export const getFirestore = () => 1, doc = (d, c, id) => 'NUVEM-' + c + '-' + id, serverTimestamp = () => 1, deleteDoc = async r => localStorage.removeItem(r);
     export const runTransaction = async (d, f) => { if (localStorage.getItem('NUVEM-erro')) throw Object.assign(Error('x'), { code: 'permission-denied' }); const w = []; const out = await f({ get: async r => { const v = localStorage.getItem(r); return { exists: () => !!v, data: () => JSON.parse(v) }; }, set: (r, v) => w.push([r, v]) }); w.forEach(([r, v]) => { localStorage.setItem(r, JSON.stringify(v)); localStorage.setItem('NUVEM-n', +(localStorage.getItem('NUVEM-n') || 0) + 1); }); return out; };`,

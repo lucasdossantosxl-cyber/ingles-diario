@@ -1,7 +1,9 @@
 // Login com Google e cópia na nuvem. Só carrega o Firebase para quem entra na conta.
+import { load, authOf } from './sdk.js';
+import { google, forget } from './platform.js';
 // Esta configuração é pública por natureza: quem protege os dados são as regras em firestore.rules.
 const CONFIG = { apiKey: 'AIzaSyBbrfKWAnDCL0p4hnR2pCHxfVGS-j5Y9NE', authDomain: 'ingles-diario-55c0a.firebaseapp.com', projectId: 'ingles-diario-55c0a', appId: '1:546991599572:web:2fcfc30917b4732f417041' };
-const SDK = 'https://www.gstatic.com/firebasejs/13.5.1/firebase-', KEY = 'ingles-conta';
+const KEY = 'ingles-conta';
 let kit, user = null;
 
 const saved = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
@@ -9,8 +11,8 @@ const mark = v => { try { v ? localStorage.setItem(KEY, v) : localStorage.remove
 export const linked = () => !!saved(); // já entrou neste aparelho
 export const who = () => user;
 export function warm() { // deixa pronto antes do toque: senão o Chrome bloqueia a janela de login
-  return kit ??= Promise.all(['app', 'auth', 'firestore-lite'].map(x => import(`${SDK}${x}.js`))).then(([a, auth, db]) => {
-    const app = a.initializeApp(CONFIG); return { auth, db, a: auth.getAuth(app), d: db.getFirestore(app) };
+  return kit ??= load().then(([a, auth, db]) => {
+    const app = a.initializeApp(CONFIG); return { auth, db, a: authOf(auth, app), d: db.getFirestore(app) };
   }).catch(e => { kit = null; throw e; });
 }
 export async function resume() { // volta a sessão de quem já entrou
@@ -19,13 +21,12 @@ export async function resume() { // volta a sessão de quem já entrou
   return user;
 }
 export async function enter(sameOwner) {
-  const k = await warm(), p = new k.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
-  const r = await k.auth.signInWithPopup(k.a, p), before = saved();
-  if (before && before !== r.user.uid && !sameOwner()) { await k.auth.signOut(k.a); return null; }
-  user = r.user; mark(user.uid);
+  const k = await warm(), u = await google(k), before = saved();
+  if (before && before !== u.uid && !sameOwner()) { await k.auth.signOut(k.a); await forget(); return null; }
+  user = u; mark(user.uid);
   return user;
 }
-export async function leave() { const k = await warm(); await k.auth.signOut(k.a); user = null; mark(null); }
+export async function leave() { const k = await warm(); await k.auth.signOut(k.a); await forget(); user = null; mark(null); }
 const place = k => k.db.doc(k.d, 'users', user.uid);
 // Lê, junta e grava de uma vez: dois aparelhos ao mesmo tempo não apagam um ao outro.
 export async function exchange(join) {
@@ -37,4 +38,8 @@ export async function exchange(join) {
     return text;
   });
 }
-export async function erase() { const k = await warm(); await k.db.deleteDoc(place(k)); await leave(); }
+export async function erase() { // apaga os dados e a conta; devolve false se só a conta ficou para trás
+  const k = await warm(); await k.db.deleteDoc(place(k));
+  const gone = await k.auth.deleteUser(k.a.currentUser).then(() => true, () => false); // o Firebase pede login recente
+  await leave(); return gone;
+}
