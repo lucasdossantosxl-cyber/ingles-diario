@@ -9,3 +9,55 @@ App pessoal: uma tarefa de inglês por dia, alternando aula e conversa por voz c
 Os dados ficam no aparelho. Quem entra com Google também guarda uma cópia no Firestore (`cloud.js`), protegida por `firestore.rules`.
 
 - Testar no navegador: `npm run e2e` (usa um Chrome separado; aceita um endereço, para testar o site publicado).
+
+## App para Android e iPhone
+
+O site e o app usam o mesmo código. O site sai da raiz da `main`, sem build. O app sai de `www/`, feito por `npm run build:web`, e o Capacitor o coloca dentro de um projeto Android e um iOS.
+
+| O que muda | Site | App |
+|---|---|---|
+| Firebase (`sdk.js`) | baixado do Google | dentro do app, abre sem internet |
+| Login (`platform.js`) | janela do navegador | conta Google do celular |
+| Voz | Web Speech | voz do sistema, en-US, 0,9 |
+| Lembrete | Google Agenda | notificação do celular |
+| Cópia de segurança | baixa um arquivo | abre o compartilhar |
+| Service worker | sim | não |
+
+As versões do app ficam em `native/`. O build troca os dois arquivos, então o site nunca carrega código do app. O app não pede microfone, porque a conversa por voz acontece no app da IA. Os links abrem fora dele: se o ChatGPT, o Gemini ou o Claude estiver instalado, o celular pode abrir direto nele.
+
+### Caminho mais fácil no Android: APK do GitHub
+1. Em **Actions > App**, abra a última execução e baixe `ingles-de-hoje-apk`.
+2. Abra o APK no celular e permita instalar dessa origem.
+
+### No computador
+- Todos: Node 22 ou mais novo e `npm ci`.
+- Android: Android Studio e **JDK 21** (o Capacitor 9 não aceita o 17). Com o celular em modo de depuração USB: `npm run cap:sync` e `npx cap run android`. Só o APK: `npm run android:apk`.
+- iPhone: Mac com Xcode 26 ou mais novo. `npm run ios:open`, escolha seu time em **Signing & Capabilities** e rode.
+- `npm run test:app` confere o app fingindo ser um Android, sem precisar de celular.
+
+### Configurar o login Google no app
+1. `sh scripts/chave.sh debug` cria a chave de teste e mostra SHA-1 e SHA-256.
+2. Firebase > Configurações do projeto > **Adicionar app > Android**, com o pacote `com.lucassantos.inglesdiario` e as duas impressões. Baixe `google-services.json` para `android/app/`.
+3. Para o iPhone, **Adicionar app > iOS** com o mesmo identificador. Arraste `GoogleService-Info.plist` para o grupo `App` no Xcode. Em **Info > URL Types**, adicione o valor de `REVERSED_CLIENT_ID`. Sem esse arquivo o app do iPhone fecha ao abrir.
+4. Quando criar a chave de release, adicione as impressões dela. Depois da primeira publicação, adicione também as da **assinatura do Google Play** (Play Console > Integridade do app).
+
+### Secrets do GitHub (Settings > Secrets and variables > Actions)
+| Nome | Conteúdo |
+|---|---|
+| `GOOGLE_SERVICES_JSON` | o texto do `google-services.json` |
+| `DEBUG_KEYSTORE_BASE64` | `base64 -i android/app/debug.keystore` |
+| `RELEASE_KEYSTORE_BASE64` | `base64 -i android/app/release.keystore` |
+| `RELEASE_STORE_PASSWORD` | senha da chave de release |
+| `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` | opcionais; o padrão é `ingles` e a mesma senha |
+
+### Gerar a versão para a loja
+1. `sh scripts/chave.sh release`. Guarde a chave e a senha fora do computador também.
+2. Mude a versão em `package.json`. O número do Android sobe sozinho; no iPhone, mude em **General** no Xcode.
+3. Actions > App > **Run workflow** com a opção do AAB marcada, ou `npm run android:release` com as variáveis `RELEASE_*`.
+
+### Antes de publicar nas lojas
+- [ ] **Regras do banco:** hoje só o e-mail do dono entra. Para outras pessoas usarem a conta, é preciso mudar `firestore.rules` e testar de novo.
+- [ ] Play Store: conta de desenvolvedor, teste fechado se a conta for pessoal e nova, formulário de segurança dos dados, classificação indicativa, ícone 512, imagem 1024x500 e capturas.
+- [ ] App Store: conta Apple Developer, capturas de iPhone, rótulos de privacidade e uma conta de teste para a revisão. A Apple costuma exigir outra opção de login com privacidade equivalente, como **Entrar com a Apple**, quando há login Google.
+- [ ] Política de privacidade: `privacidade.html`, já publicada com o site.
+- [ ] Apagar conta e dados: em Ajustes, dentro do app.
