@@ -1,3 +1,9 @@
 .claude/
 .DS_Store
 node_modules/
+www/
+*.jks
+*.keystore
+*.p12
+google-services.json
+GoogleService-Info.plist

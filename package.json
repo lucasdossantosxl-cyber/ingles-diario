@@ -1,1 +1,35 @@
-{"name":"ingles-diario","version":"0.5.0","private":true,"type":"module","scripts":{"test":"node --test test/logic.test.js","e2e":"node test/e2e.mjs","start":"python3 -m http.server 4173"}}
+{
+  "name": "ingles-diario",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/logic.test.js",
+    "e2e": "node test/e2e.mjs",
+    "start": "python3 -m http.server 4173",
+    "build:web": "node scripts/build-web.mjs",
+    "cap:sync": "npm run build:web && cap sync",
+    "android:apk": "npm run build:web && cap sync android && cd android && ./gradlew assembleDebug",
+    "android:release": "npm run build:web && cap sync android && cd android && ./gradlew bundleRelease",
+    "ios:open": "npm run build:web && cap sync ios && cap open ios",
+    "test:app": "npm run build:web && node test/native.mjs"
+  },
+  "dependencies": {
+    "@capacitor-community/text-to-speech": "^9.0.1",
+    "@capacitor-firebase/authentication": "^9.0.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/ios": "^9.2.1",
+    "@capacitor/local-notifications": "^9.0.1",
+    "@capacitor/share": "^9.0.3",
+    "firebase": "^13.5.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "@fontsource-variable/bricolage-grotesque": "^6.0.0",
+    "@fontsource-variable/figtree": "^6.0.0",
+    "esbuild": "^0.28.2"
+  }
+}
