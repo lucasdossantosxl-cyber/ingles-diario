@@ -31,25 +31,31 @@ function save(next) {
 let syncing, again, timer, cloudNote = '';
 const soon = (ms = 1500) => { if (cloud.linked()) { clearTimeout(timer); timer = setTimeout(sync, ms); } };
 const WHY = { 'permission-denied': 'O banco recusou o acesso. Confira as regras no Firebase.', 'not-found': 'O banco Firestore ainda não foi criado.', 'auth/unauthorized-domain': 'Este endereço ainda não está nos domínios autorizados do Firebase.', 'auth/popup-blocked': 'O navegador bloqueou a janela. Toque de novo.', 'auth/network-request-failed': 'Sem internet. Tente de novo depois.', grande: 'Seus dados passaram do tamanho da nuvem. Salve uma cópia em Ajustes.' };
-async function sync() {
+// Outro aparelho ou uma cópia pode trazer outra hora: o aviso deste celular acompanha.
+function adopt(next) {
+  const moved = next.time !== S.time; S = next;
+  if (moved && device.reminding()) device.remind(true, S.time).catch(() => {});
+}
+async function sync() { // devolve se salvou
   if (!cloud.who()) return;
   if (syncing) { again = true; return; }
-  syncing = true;
+  syncing = true; let ok = false;
   try {
     const text = await cloud.exchange(t => L.syncWith(S, t)), before = L.cloudText(S), r = L.syncWith(S, text); // S pode ter mudado durante a espera
     if (r.text !== before) {
       const route0 = shown, typing = ['after', 'quick', 'train'].includes(shown);
-      S = r.state; store.save(S);
+      adopt(r.state); store.save(S);
       if (!sheet.open && !typing) render(true); else if (route0 === 'after' && !S.session) { draft = {}; render(); toast('Esta lição já foi feita no outro aparelho.'); }
     }
-    cloudNote = `Salvo na nuvem às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
+    cloudNote = `Salvo na nuvem às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`; ok = true;
   } catch (e) { cloudNote = navigator.onLine === false ? 'Sem internet. Envio quando ela voltar.' : WHY[e.code] ?? 'Não consegui salvar na nuvem agora. Seus dados continuam neste aparelho.'; }
   syncing = false; const n = $('#cloudnote'); if (n) n.textContent = cloudNote;
   if (again) { again = false; soon(); }
+  return ok;
 }
 const account = () => `<div class="block" id="account"><label>Sua conta <small>Leva o progresso sozinho entre celular e computador.</small></label>${cloud.who() ? `<p><b>${esc(cloud.who().email)}</b></p><p class="note" id="cloudnote" role="status">${esc(cloudNote || 'Conectando.')}</p><div class="two"><button class="ghost" data-do="syncnow">Sincronizar</button><button class="ghost" data-do="leave">Sair</button></div><button class="plain" data-do="erase">Apagar minha conta e dados da nuvem</button>` : `<button class="ghost" data-do="enter">Entrar com Google</button>`}</div>`;
 
-function toast(t) { const e = $('#toast'); e.textContent = t; clearTimeout(toast.t); if (e.matches('.on')) e.hidePopover?.(); e.showPopover?.(); /* por cima até da janela aberta */ void e.offsetWidth; e.classList.add('on'); toast.t = setTimeout(() => { e.classList.remove('on'); toast.t = setTimeout(() => e.hidePopover?.(), 400); }, 2600); }
+function toast(t, ms = 2600) { const e = $('#toast'); e.textContent = t; clearTimeout(toast.t); if (e.matches('.on')) e.hidePopover?.(); e.showPopover?.(); /* por cima até da janela aberta */ void e.offsetWidth; e.classList.add('on'); toast.t = setTimeout(() => { e.classList.remove('on'); toast.t = setTimeout(() => e.hidePopover?.(), 400); }, ms); }
 function copy(text) { // síncrono: precisa terminar antes de o outro app abrir
   const a = document.createElement('textarea');
   a.value = text; a.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(a); a.select(); a.setSelectionRange(0, text.length);
@@ -209,7 +215,7 @@ const DO = {
     try { audio ??= new AudioContext(); audio.resume(); } catch {}
     save({ ...S, session: { n: l.n, startedAt: now(), minutes: S.minutes, ids, phase: 'during' } });
     checked = new Set(); draft = {}; setTimeout(render, 60); },
-  pace: d => { const m = +d.v; if (S.ai) { save(L.setMinutes(S, m)); render(true); DO.settings(); } else { draft.min = m; document.querySelectorAll('[data-do=pace]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); } },
+  pace: d => { const m = +d.v; if (S.ai) { save(L.setMinutes(S, m, now())); render(true); DO.settings(); } else { draft.min = m; document.querySelectorAll('[data-do=pace]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); } },
   level: d => { if (S.ai) { const n = L.setLevel(S, LESSONS, d.v); if (n === S) return L.lessonAt(LESSONS, S.next).level === d.v || toast('Você já terminou as lições desse nível.'); save(n); draft = {}; render(true); DO.settings(); } else { draft.level = d.v; document.querySelectorAll('[data-do=level]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === d.v)); } },
   pass: () => { if (!confirm('Pular esta lição? Ela não conta como feita.')) return; save(L.skipLesson(S)); draft = {}; render(); },
   notify: async () => { const on = await device.remind(!device.reminding(), S.time).catch(() => false); $('#reminder').outerHTML = reminder(); toast(on ? `Aviso ligado para ${S.time}.` : 'Aviso desligado. Se você não desligou, libere as notificações do app no celular.'); },
@@ -272,7 +278,7 @@ const DO = {
     if (!list.length) { draft.err = draft.paste ? 'Não encontrei frases nesse texto. Escreva uma aqui embaixo.' : 'Guarde uma frase ou toque em “Pular frase por hoje”.'; if (draft.paste) draft.manual = true; return render(true); }
     finish(list); },
   skip: () => finish([]),
-  cap: d => { save(L.answerCap(S, !!d.yes)); render(); },
+  cap: d => { save(L.answerCap(S, !!d.yes, now())); render(); },
   quick: () => { draft = { cards: L.quickCards(S, today(), STARTER), at: 0, ratings: {}, startedAt: now() }; render(); },
   reveal: () => { draft.open = true; render(); say(draft.cards[draft.at].en); },
   card: d => { const c = draft.cards[draft.at]; if (c.id) draft.ratings[c.id] = !!d.ok; draft.at++; draft.open = false;
@@ -288,7 +294,8 @@ const DO = {
   enter: async () => { try {
       toast('Abrindo o login do Google.');
       const u = await cloud.enter(() => confirm('Este aparelho já tem o progresso de outra conta. Juntar com esta?')); if (!u) return;
-      const fresh = !S.ai; await sync(); if (fresh) { draft = {}; if (sheet.open) sheet.close(); render(); } else if (sheet.open) DO.settings();
+      const fresh = !S.ai, ok = await sync(); if (fresh) { draft = {}; if (sheet.open) sheet.close(); render(); } else if (sheet.open) DO.settings();
+      if (ok === false) return toast(`Você entrou, mas nada foi salvo na nuvem. ${cloudNote}`, 8000);
       toast(S.ai ? 'Conta conectada.' : 'Conta conectada. Agora escolha a IA e comece.');
     } catch (e) { if (!/popup-closed|cancelled-popup/.test(e.code)) toast(WHY[e.code] ?? 'Não consegui entrar agora. Tente de novo.'); } },
   syncnow: () => sync(),
@@ -298,10 +305,10 @@ const DO = {
     <div class="block"><label>Nível das lições</label>${chips(LEVELS, L.lessonAt(LESSONS, S.next).level, 'level', 'min')}</div>
     <div class="block"><label>Minutos por dia</label>${chips([...PACE, [45, 'Máximo']], S.minutes, 'pace', 'min')}</div>
     <button class="row" role="switch" aria-checked="${S.hold}" data-do="hold"><span>Ficar em ${S.minutes} minutos</span><span class="switch"></span></button>
-    <div class="block"><label>Cópia de segurança <small>Um arquivo seu, para guardar ou levar sem conta.</small></label><div class="two"><button class="ghost" data-do="export">Salvar cópia</button><button class="ghost" data-do="import">Trazer cópia</button></div></div>${installer ? '<button class="cta" data-do="install">Instalar como app</button>' : iPhone && !device.NATIVE ? '<p class="note">No iPhone, continue usando pelo navegador por enquanto. O ícone na tela inicial guarda um progresso separado, a menos que você entre na conta.</p>' : ''}<p class="note">Versão 0.6 · <a href="${LINK}privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>`); },
-  hold: () => { save({ ...S, hold: !S.hold }); render(true); $('[data-do=hold]').setAttribute('aria-checked', S.hold); },
+    <div class="block"><label>Cópia de segurança <small>Um arquivo seu, para guardar ou levar sem conta.</small></label><div class="two"><button class="ghost" data-do="export">Salvar cópia</button><button class="ghost" data-do="import">Trazer cópia</button></div></div>${installer ? '<button class="cta" data-do="install">Instalar como app</button>' : iPhone && !device.NATIVE ? '<p class="note">No iPhone, continue usando pelo navegador por enquanto. O ícone na tela inicial guarda um progresso separado, a menos que você entre na conta.</p>' : ''}<p class="note">Versão 0.6.1 · <a href="${LINK}privacidade.html" target="_blank" rel="noopener">Privacidade</a></p>`); },
+  hold: () => { save(L.setHold(S, !S.hold, now())); render(true); $('[data-do=hold]').setAttribute('aria-checked', S.hold); },
   export: () => file(`ingles-${today()}.json`, 'application/json', JSON.stringify({ ...S, session: null }, null, 1)),
-  import: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { if (i.files[0].size > 1e7) throw Error('grande demais'); const d = L.readBackup(await i.files[0].text()); if (!confirm(`Juntar a cópia com o que já está aqui? Ela está na lição ${d.next}, com ${d.phrases.length} frases. Nada será apagado.`)) return; save(L.merge(S, d)); draft = {}; sheet.close(); render(); toast('Pronto, tudo junto.'); } catch { toast('Esse arquivo não é uma cópia do app.'); } }; i.click(); },
+  import: () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json'; i.onchange = async () => { try { if (i.files[0].size > 1e7) throw Error('grande demais'); const d = L.readBackup(await i.files[0].text()); if (!confirm(`Juntar a cópia com o que já está aqui? Ela está na lição ${d.next}, com ${d.phrases.length} frases. Nada será apagado.`)) return; adopt(L.merge(S, d)); save(S); draft = {}; sheet.close(); render(); toast('Pronto, tudo junto.'); } catch { toast('Esse arquivo não é uma cópia do app.'); } }; i.click(); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) DO[b.dataset.do](b.dataset); else if (e.target === sheet) sheet.close(); });
 document.addEventListener('input', e => {

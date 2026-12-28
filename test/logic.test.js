@@ -56,6 +56,9 @@ test('passos da lição somam o tempo do dia', () => {
   for (let m = 10; m <= 45; m += 5) for (const l of LESSONS)
     assert.equal(L.steps(l, m).reduce((a, x) => a + x.m, 0), m);
 });
+test('aula longa sugere outra aula do mesmo nível', () => {
+  for (const l of LESSONS.filter(l => l.type === 'aula')) assert.ok(L.steps(l, 45).at(-1).t.includes(`outra aula ${l.level} `));
+});
 test('prompt cresce com o tempo e só pede frases no finish', () => {
   const l = LESSONS[3], short = L.buildPrompt(l, 10, []), long = L.buildPrompt(l, 25, [{ en: 'Hello there' }]);
   assert.ok(!short.includes('Round 2') && long.includes(l.twist) && long.includes('Round 3') && long.includes('Hello there'));
@@ -117,6 +120,22 @@ test('juntar cópias não perde nem repete', () => {
   assert.deepEqual([m.next, m.phrases.length, m.log.length, Object.keys(m.done).length], [3, 3, 3, 2]);
   assert.deepEqual(again, m);
   assert.equal(L.merge(pc, phone).next, 3);
+});
+test('juntar cópias respeita a última escolha de minutos', () => {
+  const start = L.setMinutes({ ...L.newState(), ai: 'claude' }, 10), base = run(start, [1]);
+  const ahead = { ...run(base, [2, 3]), changed: 100 };
+  const both = (a, b) => { const m = L.merge(a, b), w = L.merge(b, a); assert.deepEqual([w.minutes, w.hold, w.cap], [m.minutes, m.hold, m.cap]); return m; };
+  const picked = { ...L.setHold(L.setMinutes(base, 30, 150), true, 160), changed: 200 };
+  let m = both(ahead, picked);
+  assert.deepEqual([m.next, m.minutes, m.hold, m.cap], [4, 30, true, 45]);
+  // sem escolha nova, o tempo que subiu com as lições não volta atrás
+  const grown = { ...run(base, seq(7, 2)), changed: 100 };
+  assert.equal(grown.minutes, 15);
+  assert.equal(both(grown, { ...base, time: '07:30', changed: 200 }).minutes, 15);
+  // celular novo que escolheu 10 na primeira tela não rebaixa quem já está mais adiante
+  assert.equal(both(grown, { ...L.finishQuick(start, { now: T(9) }), changed: 300 }).minutes, 15);
+  assert.equal(L.readBackup(JSON.stringify(picked)).paced, 160);
+  assert.equal(L.readBackup(JSON.stringify({ ...picked, paced: 'x' })).paced, 0);
 });
 test('continuar evoluindo: revisão, desafio e depois lição', () => {
   const f = ['x', 'y', 'z'].map(en => ({ pt: en, en }));
@@ -245,6 +264,16 @@ test('ditado ignora pontuação e aponta a palavra que faltou', () => {
   const r = L.compareText('I going to test it', 'I’m going to test it today.');
   assert.deepEqual([r.ok, r.words.filter(x => !x.hit).map(x => x.w)], [false, ["i'm", 'today']]);
   assert.equal(L.compareText('a b extra c', 'a b c').ok, false);
+});
+test('ditado aceita contração e forma inteira', () => {
+  const ok = (a, b) => L.compareText(a, b).ok;
+  for (const [a, b] of [['I am going to test it', 'I’m going to test it.'], ['I’m late', 'I am late.'], ['I have worked here since 2020', 'I’ve worked here since 2020.'], ['It is very slow', 'It’s very slow.'], ['It has been slow', 'It’s been slow.'],
+    ['I do not agree', 'I don’t agree.'], ['I cannot go', 'I can’t go.'], ['I will not go', 'I won’t go.'], ['Let us meet on Friday', 'Let’s meet on Friday.'], ['I would like that', 'I’d like that.']]) { assert.ok(ok(a, b), a); assert.ok(ok(b, a), b); }
+  assert.equal(ok('This is Maria is computer', 'This is Maria’s computer.'), false);
+  assert.equal(ok('I going', 'I’m going'), false);
+  assert.equal(ok('He was late', 'He’s late'), false);
+  assert.equal(ok('constructor is slow', 'toString is slow'), false);
+  assert.deepEqual(L.compareText('I am', 'I’m late').words, [{ w: "i'm", hit: true }, { w: 'late', hit: false }]);
 });
 test('conversa extra guarda frases e tempo sem mexer na lição', () => {
   let s = { ...L.newState(), session: { type: 'papo', i: 1, startedAt: T(1) - 600000, minutes: 10, ids: [], phase: 'after' } };

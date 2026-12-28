@@ -8,7 +8,7 @@ export const newState = () => ({
   v: 2, from: 'A2', ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
   askCap: false, hold: false, done: {}, quick: [], phrases: [], log: [], session: null,
   course: COURSE, plusTime: '12:30', away: null,
-  changed: 0, gone: [],
+  changed: 0, paced: 0, gone: [], // paced: quando a pessoa mudou os minutos pela última vez
 });
 
 export function day(ms) { // dia no fuso do aparelho, não em UTC
@@ -70,7 +70,7 @@ export function steps(lesson, minutes) {
     ...extra.slice(0, Math.max(0, Math.floor((minutes - 10) / 5))),
   ];
   const rest = minutes - list.reduce((a, x) => a + x.m, 0);
-  if (rest > 0) list.push({ t: 'Escolha outra aula A2 na mesma página e repita os passos', m: rest });
+  if (rest > 0) list.push({ t: `Escolha outra aula ${lesson.level} na mesma página e repita os passos`, m: rest });
   return list;
 }
 
@@ -223,12 +223,24 @@ export function training(s, list, now) {
   return [...hear.map(p => ({ kind: 'ouvir', ...p })), ...pool.slice(0, 3).map(f => ({ kind: 'escolha', en: f.right, name: f.name, tip: f.tip, opts: mix([f.right, f.wrong]) }))];
 }
 const words = x => x.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
+// “I'm” e “I am” são a mesma resposta: a contração vira duas partes. ’s e ’d têm dois sentidos, então aceitam os dois.
+const SHORT = { "n't": 'not', "'m": 'am', "'re": 'are', "'ve": 'have', "'ll": 'will', "'d": "'d", "'s": "'s" };
+const WHOLE = { "can't": ['can', 'not'], cannot: ['can', 'not'], "won't": ['will', 'not'], "let's": ['let', 'us'] };
+const HAS_S = /^(?:he|she|it|that|there|here|what|who|where|when|how)'s$/; // em Maria's, o ’s é posse
+const split = w => {
+  if (Object.hasOwn(WHOLE, w)) return WHOLE[w];
+  const m = w.match(/^(.+?)(n't|'(?:m|re|ve|ll|d|s))$/);
+  return m && (m[2] !== "'s" || HAS_S.test(w)) ? [m[1], SHORT[m[2]]] : [w];
+};
+const TWO = new Map([["'s", ['is', 'has']], ["'d", ['would', 'had']]]);
+const same = (x, y) => x === y || !!TWO.get(x)?.includes(y) || !!TWO.get(y)?.includes(x);
 export function compareText(typed, right) { // quais palavras da frase certa apareceram, na ordem
-  const a = words(typed.slice(0, 300)), b = words(right), t = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i][j] = a[i] === b[j] ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+  const shown = words(right), parts = shown.flatMap((w, k) => split(w).map(p => [p, k]));
+  const a = words(typed.slice(0, 300)).flatMap(split), b = parts.map(p => p[0]), t = Array.from({ length: a.length + 1 }, () => Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i][j] = same(a[i], b[j]) ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
   const hit = new Set();
-  for (let i = 0, j = 0; i < a.length && j < b.length;) if (a[i] === b[j]) { hit.add(j); i++; j++; } else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++;
-  return { ok: a.length === b.length && hit.size === b.length, words: b.map((w, j) => ({ w, hit: hit.has(j) })) };
+  for (let i = 0, j = 0; i < a.length && j < b.length;) if (same(a[i], b[j])) { hit.add(j); i++; j++; } else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++;
+  return { ok: a.length === b.length && hit.size === b.length, words: shown.map((w, k) => ({ w, hit: parts.every((p, j) => p[1] !== k || hit.has(j)) })) };
 }
 export const finishTraining = (s, { now, startedAt }) => ({ ...s, session: null, log: addLog(s, 'treino', now, spent(startedAt, now), 10) });
 // Conversa extra: guarda frases e tempo, sem mexer na lição do dia.
@@ -254,9 +266,11 @@ export function progress(s, today) {
     months: span >= 7 && pace > 0 && left > 0 ? Math.max(1, Math.round(left / pace / 30.4)) : null };
 }
 // Quem começa em 30 já mostrou que quer ir rápido: o teto passa a ser 45.
-export const setMinutes = (s, m) => ({ ...s, minutes: m, askCap: false, cap: m >= FIRST_CAP ? MAX_CAP : s.cap });
+// `now` marca uma mudança feita de propósito. Na primeira abertura não vem, para não passar por cima da nuvem.
+export const setMinutes = (s, m, now = s.paced) => ({ ...s, minutes: m, askCap: false, cap: m >= FIRST_CAP ? MAX_CAP : s.cap, paced: now });
+export const setHold = (s, hold, now) => ({ ...s, hold, paced: now });
 
-export const answerCap = (s, yes) => yes ? { ...s, askCap: false, cap: MAX_CAP, minutes: s.minutes + STEP } : { ...s, askCap: false, hold: true };
+export const answerCap = (s, yes, now = s.paced) => ({ ...s, askCap: false, paced: now, ...(yes ? { cap: MAX_CAP, minutes: s.minutes + STEP } : { hold: true }) });
 
 export function quickCards(s, today, starter) {
   const mine = [...duePhrases(s, today), ...s.phrases.filter(p => p.due > today)].slice(0, 3);
@@ -297,12 +311,14 @@ export function merge(a, b) {
   // Progresso vem de quem fez mais lições; escolhas (hora, IA, curso) vêm de quem mexeu por último.
   const size = s => Object.keys(s.done).length, [newer, older] = b.changed > a.changed ? [b, a] : [a, b];
   const [base, other] = size(older) > size(newer) ? [older, newer] : [newer, older];
+  // Minutos: vale a última escolha feita de propósito. Sem escolha nova, vale o tempo de quem fez mais lições.
+  const { minutes, cap, hold, askCap, paced } = other.paced > base.paced ? other : base;
   const gone = [...new Set([...a.gone, ...b.gone])].sort().slice(-3000), dead = new Set(gone);
   const phrases = new Map();
   for (const p of [...newer.phrases, ...older.phrases]) { if (dead.has(p.id)) continue; const k = p.en.toLowerCase(), q = phrases.get(k); if (!q || p.uses > q.uses) phrases.set(k, { ...p, id: q?.id ?? p.id }); }
   const log = new Map([...other.log, ...base.log].filter(x => !dead.has(x.id)).map(x => [x.id, x]));
   const done = { ...other.done, ...base.done };
-  return { ...base, gone, changed: Math.max(a.changed, b.changed), course: newer.course, plusTime: newer.plusTime, away: null, ai: newer.ai ?? older.ai, time: newer.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
+  return { ...base, minutes, cap, hold, askCap, paced, gone, changed: Math.max(a.changed, b.changed), course: newer.course, plusTime: newer.plusTime, away: null, ai: newer.ai ?? older.ai, time: newer.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
     phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)), session: null };
 }
 const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio', 'treino', 'papo', 'complemento'];
@@ -322,7 +338,7 @@ export function readBackup(text) {
     .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
   const phrases = d.phrases.slice(-5000).map((p, i) => { let id = cut(p.id); if (ids.has(id)) id += '-' + i; ids.add(id);
     return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999) }; });
-  return { v: 2, changed: Number.isFinite(d.changed) && d.changed > 0 ? d.changed : 0, gone: Array.isArray(d.gone) ? d.gone.filter(x => typeof x === 'string').slice(-3000).map(cut) : [],
+  return { v: 2, changed: Number.isFinite(d.changed) && d.changed > 0 ? d.changed : 0, paced: Number.isFinite(d.paced) && d.paced > 0 ? d.paced : 0, gone: Array.isArray(d.gone) ? d.gone.filter(x => typeof x === 'string').slice(-3000).map(cut) : [],
     next: int(d.next, 1, 99999), minutes: d.minutes, toward: int(d.toward, 0, GOAL - 1), done, log, phrases, quick: d.quick.filter(isDay), session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
     course: httpsLink(d.course) ?? COURSE, plusTime: TIME.test(d.plusTime) ? d.plusTime : '12:30', away: null,
     time: TIME.test(d.time) ? d.time : '20:00', hold: d.hold === true, askCap: d.askCap === true };
