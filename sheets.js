@@ -91,4 +91,4 @@ export const settings = ({ S, accountBox, reminderBox, install, iPhoneWeb, link 
     <div class="block"><label>Cópia de segurança <small>Um arquivo seu, para guardar ou levar sem conta.</small></label>
       <div class="two"><button class="ghost" data-do="export">Salvar cópia</button><button class="ghost" data-do="import">Trazer cópia</button></div></div>
     ${install ? '<button class="cta" data-do="install">Instalar como app</button>' : iPhoneWeb ? '<p class="note">No iPhone, continue usando pelo navegador por enquanto. O ícone na tela inicial guarda um progresso separado, a menos que você entre na conta.</p>' : ''}
-    <p class="note">Versão 0.7 · <a href="${link}privacidade.html" ${outside}>Privacidade</a></p>`;
+    <p class="note">Versão 0.7.1 · <a href="${link}privacidade.html" ${outside}>Privacidade</a></p>`;

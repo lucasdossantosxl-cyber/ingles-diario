@@ -4,10 +4,24 @@
 
 Uma tarefa de inglês por dia, alternando aula e conversa por voz com IA. Feito para quem trabalha em TI e quer sair do A2.
 
+Versão atual: **0.7.1**. O número aparece no fim de **Ajustes**.
+
 ## Usar
 - **No navegador:** https://lucasdossantosxl-cyber.github.io/ingles-diario/
-- **No Android:** baixe o APK em [Releases](https://github.com/lucasdossantosxl-cyber/ingles-diario/releases/latest), toque no arquivo e em **Instalar**. É uma versão de teste, fora da Play Store.
+- **No Android:** [baixe o APK](https://github.com/lucasdossantosxl-cyber/ingles-diario/releases/latest/download/ingles-de-hoje.apk), toque no arquivo e em **Instalar**. O que mudou em cada versão está em [Releases](https://github.com/lucasdossantosxl-cyber/ingles-diario/releases). É uma versão de teste, fora da Play Store.
 - **No iPhone:** por enquanto, use o site. O projeto do app já compila, mas ainda não está na App Store.
+
+## Como estudar
+1. Abra o app e faça a tarefa do dia: uma aula ou uma conversa por voz com a IA.
+2. Na conversa, diga “finish” no fim. Copie a resposta da IA e cole no app: ele guarda as frases e os seus erros.
+3. Toque em **Feito**. Se quiser mais, faça o treino, que usa os seus erros.
+4. Uma vez por mês, grave a **Fala do mês** e compare com a anterior.
+
+## Atualizar sem perder o progresso
+- **No site:** não precisa fazer nada. A versão nova baixa sozinha e vale na próxima vez que você abrir.
+- **No Android:** instale o APK novo **por cima** do antigo. Não desinstale antes: desinstalar apaga o que está só no aparelho.
+- **Site e app guardam o progresso separado.** Para juntar os dois, ou trocar de celular, use **Ajustes > Salvar cópia** em um e **Trazer cópia** no outro. Quem tem a conta liberada também pode entrar com Google nos dois, e o progresso se junta sozinho.
+- **Limpar os dados do navegador apaga o progresso do site.** Salve uma cópia de vez em quando.
 
 ## O que tem
 - 92 lições do A2 ao B2, cada uma com um foco de gramática.
@@ -24,6 +38,7 @@ Os dados ficam no aparelho. Quem entra com Google também guarda uma cópia no F
 - Testar as regras: `npm test`. Testar no navegador: `npm run e2e` (usa um Chrome separado; aceita um endereço, para testar o site publicado).
 - `lessons.js` tem as lições, `logic.js` as regras, `store.js` o armazenamento, `cloud.js` a conta, `screens.js` as telas, `sheets.js` as janelas, `ui.js` os pedaços e `app.js` as ações.
 - Publicar: cada envio para a `main` roda os testes no GitHub (**Actions > Site**) e só depois publica. Em **Settings > Pages**, a origem precisa ser **GitHub Actions**.
+- Na Release, o arquivo precisa se chamar `ingles-de-hoje.apk`, porque o link de baixar usa esse nome.
 
 ## App para Android e iPhone
 
@@ -41,7 +56,7 @@ O site e o app usam o mesmo código. O site sai da `main`, sem build: `scripts/p
 As versões do app ficam em `native/`. O build troca os dois arquivos, então o site nunca carrega código do app. O app não pede microfone, porque a conversa por voz acontece no app da IA. Os links abrem fora dele: se o ChatGPT, o Gemini ou o Claude estiver instalado, o celular pode abrir direto nele.
 
 ### Caminho mais fácil no Android: APK do GitHub
-1. Em **Actions > App**, abra a última execução e baixe `ingles-de-hoje-apk`.
+1. Em [**Actions > App**](https://github.com/lucasdossantosxl-cyber/ingles-diario/actions/workflows/app.yml), abra a última execução e baixe `ingles-de-hoje-apk`.
 2. Abra o APK no celular e permita instalar dessa origem.
 
 ### No computador
