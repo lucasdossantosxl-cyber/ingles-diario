@@ -32,9 +32,9 @@ export const chips = (list, on, act, key) => `<div class="opts" role="group">${l
 export const aiPick = on => Object.entries(AI).map(([k, [n]]) =>
   `<button data-do="ai" data-k="${k}" aria-pressed="${on === k}">${n}<span class="dot"></span></button>`).join('');
 
-export const icons = S => `<div class="icons">
+export const icons = (S, due) => `<div class="icons">
   <button class="ico" data-do="progress" aria-label="Minha evolução">${ICON.chart}</button>
-  <button class="ico" data-do="phrases" aria-label="Minhas frases: ${S.phrases.length}">${ICON.book}${S.phrases.length ? `<span class="badge">${S.phrases.length}</span>` : ''}</button>
+  <button class="ico" data-do="phrases" aria-label="Meus flashcards${due ? `: ${due} para hoje` : ''}">${ICON.book}${due ? `<span class="badge">${due}</span>` : ''}</button>
   <button class="ico" data-do="settings" aria-label="Ajustes">${ICON.gear}</button></div>`;
 
 export function week(S) {
@@ -64,7 +64,8 @@ export function foundCards({ found = [], fixes = [] }) {
   return found.map((p, i) => phraseCard(p, closeIcon('drop', 'Não guardar', `data-i="${i}"`))).join('')
     + (fixes.length ? `<label>Erros para treinar <small>Aparecem no treino de gramática.</small></label>${fixes.map((m, i) => mistakeCard(m, closeIcon('dropfix', 'Não guardar', `data-i="${i}"`))).join('')}` : '');
 }
+const back = (due, today) => due <= today ? 'para hoje' : due === L.addDays(today, 1) ? 'volta amanhã' : `volta em ${shortDay(due).slice(0, 5)}`;
 export const deletable = {
-  phrase: p => phraseCard({ ...p, from: p.source }, closeIcon('del', 'Apagar', `data-id="${esc(p.id)}"`)),
+  phrase: (p, today) => phraseCard({ ...p, from: `${p.source ? p.source + ', ' : ''}${back(p.due, today)}` }, closeIcon('del', 'Apagar', `data-id="${esc(p.id)}"`)),
   mistake: m => mistakeCard(m, closeIcon('delfix', 'Apagar', `data-id="${esc(m.id)}"`)),
 };

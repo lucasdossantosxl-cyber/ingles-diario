@@ -1,4 +1,5 @@
 // Regras do app, sem tela e sem armazenamento, para poder testar tudo.
+import { remember, wait } from './fsrs.js';
 export const AIS = ['chatgpt', 'gemini', 'claude'];
 export const STEP = 5, GOAL = 7, FIRST_CAP = 30, MAX_CAP = 45;
 const GAPS = [0, 1, 3, 7, 14, 30]; // dias até rever, por caixa
@@ -162,6 +163,16 @@ export const duePhrases = (s, today, max = 3) =>
 export const rate = (p, ok, today) => ok
   ? { ...p, box: Math.min(5, p.box + 1), due: addDays(today, GAPS[Math.min(5, p.box + 1)]), uses: p.uses + 1 }
   : { ...p, box: 1, due: today };
+// Flashcards: a memória de cada um fica em s, d e last (ver fsrs.js). Cartão das versões antigas só tem a caixa,
+// então a caixa vira uma memória parecida na primeira revisão. A caixa continua existindo para mostrar o estado.
+const memory = p => p.last ? { s: p.s, d: p.d, last: p.last } : p.uses || p.box > 1 ? { s: GAPS[p.box], d: 5, last: addDays(p.due, -GAPS[p.box]) } : null;
+const daysTo = (a, b) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 864e5));
+const boxOf = s => s >= 30 ? 5 : s >= 14 ? 4 : s >= 7 ? 3 : s >= 2 ? 2 : 1;
+export function grade(p, g, today) { // g: 1 errei, 2 difícil, 3 lembrei
+  const old = memory(p), { s, d } = remember(old, old ? daysTo(old.last, today) : 0, g);
+  return { ...p, s, d, last: today, box: boxOf(s), due: addDays(today, wait(s)), uses: p.uses + (g > 1 ? 1 : 0) };
+}
+export const daysAway = (p, g, today) => daysTo(today, grade(p, g, today).due);
 export const status = p => p.box >= 5 ? 'dominada' : p.box >= 3 ? 'praticando' : 'nova';
 
 function addPhrases(list, fresh, source, today, stamp) {
@@ -181,6 +192,33 @@ export const dueMistakes = (s, today, max = 3) => s.mistakes.filter(m => m.due <
 const applyRatings = (list, ratings, today) => list.map(p => !Object.hasOwn(ratings, p.id) ? p
   : ratings[p.id] && p.due > today ? { ...p, uses: p.uses + 1 } : rate(p, ratings[p.id], today));
 
+const gradeAll = (list, ratings, today) => list.map(p => {
+  if (!Object.hasOwn(ratings, p.id)) return p;
+  const r = ratings[p.id], g = r === true ? 3 : r === false ? 1 : r;
+  return g > 1 && p.due > today ? { ...p, uses: p.uses + 1 } : grade(p, g, today);
+});
+
+// ---------- Baralho: cartões que a pessoa cria ou cola ----------
+export const NEW_A_DAY = 10, SESSION = 15; // cartões novos por dia e cartões por revisão: o que passar disso espera
+export function parseCards(text) { // uma por linha: inglês = português. Aceita também o texto que o Anki exporta
+  const labelled = parsePhrases(text);
+  if (labelled.length) return labelled;
+  const plain = x => (x ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/^[\s"“”]+|[\s"“”]+$/g, '').replace(/\s+/g, ' ').slice(0, 500);
+  return text.slice(0, 200000).split('\n').filter(l => l.trim() && !l.startsWith('#')).map(l => {
+    const [en, pt] = l.includes('\t') ? l.split('\t') : l.split(/\s*[=;|]\s*|\s+[-–—]\s+/);
+    return { en: plain(en), pt: plain(pt) };
+  }).filter(c => real(c.en)).slice(0, 500);
+}
+export function addCards(s, { cards, now, source = 'Seus cartões' }) {
+  const today = day(now), all = addPhrases(s.phrases, cards, source, today, now), fresh = all.slice(s.phrases.length), load = {};
+  for (const p of s.phrases) if (!memory(p)) { const d = p.due < today ? today : p.due; load[d] = (load[d] ?? 0) + 1; }
+  let at = today;
+  for (const p of fresh) { while ((load[at] ?? 0) >= NEW_A_DAY) at = addDays(at, 1); load[at] = (load[at] ?? 0) + 1; p.due = at; }
+  return { ...s, phrases: all };
+}
+// Quantos cartões mostrar como “para hoje”. Depois de uma revisão no dia, não cobra mais.
+export const dueCount = (s, today) => s.log.some(x => x.date === today && x.type === 'revisao') ? 0 : Math.min(SESSION, s.phrases.filter(p => p.due <= today).length);
+
 // ---------- Histórico: uma linha por estudo, com identidade própria ----------
 function addLog(s, type, now, real, planned, n) {
   const min = Math.max(1, Math.min(real, Math.ceil(planned * 1.5))); // esquecer aberto não infla o total
@@ -194,7 +232,7 @@ export function finishLesson(s, { n, now, source, phrases = [], mistakes = [], u
   const today = day(now), counts = !doneOn(s, today);
   const planned = s.session?.minutes ?? s.minutes, real = s.session ? Math.max(1, spent(s.session.startedAt, now)) : planned;
   const r = { ...s, next: open(s.done, n + 1), session: null, done: { ...s.done, [n]: { date: today, planned, real } }, log: addLog(s, n % 2 ? 'aula' : 'conversa', now, real, planned, n) };
-  r.phrases = addPhrases(applyRatings(s.phrases, used, today), phrases, source, today, now);
+  r.phrases = addPhrases(gradeAll(s.phrases, used, today), phrases, source, today, now);
   r.mistakes = addMistakes(s.mistakes, mistakes, source, today, now);
   if (!counts) return r;
   r.toward = s.toward + 1;
@@ -209,19 +247,40 @@ export function finishLesson(s, { n, now, source, phrases = [], mistakes = [], u
 export function finishQuick(s, { now, startedAt = now - 300000, ratings = {}, phrases = [] }) {
   const today = day(now);
   return { ...s, session: null, quick: [...new Set([...s.quick, today])], log: addLog(s, 'cinco', now, spent(startedAt, now), 5),
-    phrases: addPhrases(applyRatings(s.phrases, ratings, today), phrases, 'Tarefa de 5 minutos', today, now) };
+    phrases: addPhrases(gradeAll(s.phrases, ratings, today), phrases, 'Tarefa de 5 minutos', today, now) };
 }
 // ---------- Continuar evoluindo: o app escolhe um próximo passo por vez ----------
-export function nextExtra(s, today) {
+export function nextExtra(s, today, story = false) { // story: há história nova para a lição de agora
   const did = t => s.log.some(x => x.date === today && x.type === t);
   if (s.phrases.length >= 3 && !did('revisao')) return 'revisao';
+  if (story && Object.keys(s.done).length && !did('eco')) return 'eco';
   if (Object.keys(s.done).length && !did('treino')) return 'treino';
   if (Object.keys(s.done).length && !did('desafio')) return 'desafio';
   return 'licao';
 }
-export const reviewCards = (s, today) => [...duePhrases(s, today, 8), ...s.phrases.filter(p => p.due > today).sort((a, b) => a.box - b.box)].slice(0, 8);
+export function reviewCards(s, today) { // só os do dia; sem nenhum, adianta alguns para treinar
+  const due = duePhrases(s, today, SESSION);
+  return due.length ? due : [...s.phrases].sort((a, b) => a.box - b.box).slice(0, 8);
+}
 export const finishReview = (s, { now, startedAt, ratings }) =>
-  ({ ...s, session: null, phrases: applyRatings(s.phrases, ratings, day(now)), log: addLog(s, 'revisao', now, spent(startedAt, now), 10) });
+  ({ ...s, session: null, phrases: gradeAll(s.phrases, ratings, day(now)), log: addLog(s, 'revisao', now, spent(startedAt, now), 10) });
+// História (eco) e jogo: contam o tempo e podem guardar frases. Não mudam a lição nem as 7 bolinhas.
+export const finishPractice = (s, { type, now, startedAt, phrases = [], source = '', h }) =>
+  ({ ...s, session: null, phrases: addPhrases(s.phrases, phrases, source, day(now), now), log: addLog(s, type, now, spent(startedAt, now), 10).map((x, i, l) => i === l.length - 1 && Number.isInteger(h) ? { ...x, h } : x) });
+// Histórias liberadas até a lição de agora. Vem primeiro a menos feita e, no empate, a mais perto da lição.
+const openStories = (s, stories) => stories.map((x, h) => ({ ...x, h })).filter(x => x.from <= s.next);
+const told = (s, h) => s.log.filter(x => x.type === 'eco' && x.h === h).length;
+export const nextStory = (s, stories) => openStories(s, stories).sort((a, b) => told(s, a.h) - told(s, b.h) || b.from - a.from || a.h - b.h)[0];
+export const newStory = (s, stories, level) => openStories(s, stories).some(x => x.level === level && !told(s, x.h));
+// Frases-modelo das lições do seu nível, da primeira até a de agora. Nunca adianta gramática que ainda não apareceu.
+export function lessonLines(s, list, starter) {
+  const { level } = lessonAt(list, s.next), focus = list.slice(0, s.next).filter(l => l.level === level).map(l => l.focus);
+  return [...starter, ...[...new Set(focus)].map(f => ({ en: f.good, pt: f.pt }))];
+}
+export const gameLines = (s, list, stories, starter) => [...lessonLines(s, list, starter), ...openStories(s, stories).slice(-4).flatMap(x => x.lines)];
+export const missingLines = (s, lines) => { const have = new Set(s.phrases.map(p => p.en.toLowerCase())); return lines.filter(l => !have.has(l.en.toLowerCase())); };
+// Na conversa entram só frases que servem para falar. Frase contada de uma história fica no flashcard.
+export const talkPhrases = (s, today) => duePhrases({ phrases: s.phrases.filter(p => !p.source.startsWith('História')) }, today);
 export const finishChallenge = (s, now) => ({ ...s, session: null, log: addLog(s, 'desafio', now, spent(s.session.startedAt, now), 9) });
 // ---------- Outros estudos (Duolingo, curso, escuta): a pessoa decide o tempo ----------
 export const SOURCES = { duolingo: 'Duolingo', curso: 'Meu curso', ouvir: 'Ouvir inglês', outro: 'Outro estudo' };
@@ -255,10 +314,13 @@ export function addVoice(s, { feel, now }) {
 export const voiceDue = (s, today) => Object.keys(s.done).length >= VOICE_AFTER && !s.voice.some(x => x.date > addDays(today, -VOICE_EVERY));
 
 // ---------- Treino: três frases para ouvir e escrever, três erros para reconhecer (primeiro os seus) ----------
-export function training(s, list, now) {
+const shuffler = now => {
   let seed = now % 2147483647 || 1;
   const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
-  const mix = l => l.map(x => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  return l => l.map(x => [rnd(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+};
+export function training(s, list, now) {
+  const mix = shuffler(now);
   const here = lessonAt(list, s.next).focus, all = [...new Set(list.map(l => l.focus))], seen = [...new Set(list.filter((l, i) => s.done[i + 1]).map(l => l.focus))];
   const pool = [...new Set([here, ...mix(seen), ...all.slice(all.indexOf(here)), ...all])];
   const mine = mix(s.phrases.filter(p => p.en.length <= 90)).sort((a, b) => a.box - b.box).map(p => ({ en: p.en, pt: p.pt }));
@@ -267,6 +329,25 @@ export function training(s, list, now) {
   const common = pool.map(f => ({ kind: 'escolha', en: f.right, name: f.name, tip: f.tip, opts: mix([f.right, f.wrong]) }));
   return [...hear.map(p => ({ kind: 'ouvir', ...p })), ...[...own, ...common].slice(0, 3)];
 }
+// ---------- Jogo: montar a frase e achar a palavra que falta, primeiro com as suas frases ----------
+const bare = w => w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+export const pieces = en => en.split(/\s+/).map(bare).filter(Boolean);
+export function game(s, extra, now, rounds = 6) {
+  const mix = shuffler(now), fits = p => { const n = pieces(p.en).length; return p.pt && n >= 3 && n <= 10; }, seen = new Set();
+  const list = [...mix(s.phrases.filter(fits)).sort((a, b) => a.box - b.box), ...mix(extra)].filter(p => { const k = p.en.toLowerCase(); return !seen.has(k) && seen.add(k); }).slice(0, rounds);
+  // a primeira palavra fica de fora: a maiúscula entregaria a resposta
+  const long = p => [...new Set(pieces(p.en).slice(1).filter(w => /^\p{L}{4,}$/u.test(w)))], bank = [...new Set([...list, ...extra].flatMap(long))];
+  return mix(list).map(({ en, pt }, i) => {
+    const own = pieces(en).map(w => w.toLowerCase()), miss = mix(long({ en }))[0];
+    const others = mix(bank.filter(w => !own.includes(w.toLowerCase()))).slice(0, 2);
+    if (i % 2 && miss && others.length === 2) {
+      const at = en.search(new RegExp(`(?<!\\p{L})${miss}(?!\\p{L})`, 'u'));
+      return { kind: 'lacuna', full: en, pt, before: en.slice(0, at), after: en.slice(at + miss.length), en: miss, opts: mix([miss, ...others]) };
+    }
+    return { kind: 'montar', en, pt, bits: mix(pieces(en)) };
+  });
+}
+export const builtRight = (c, picked) => picked.map(i => c.bits[i]).join(' ') === pieces(c.en).join(' ');
 const words = x => x.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
 // “I'm” e “I am” são a mesma resposta: a contração vira duas partes. ’s e ’d têm dois sentidos, então aceitam os dois.
 const SHORT = { "n't": 'not', "'m": 'am', "'re": 'are', "'ve": 'have', "'ll": 'will', "'d": "'d", "'s": "'s" };
@@ -293,7 +374,7 @@ export function finishTalk(s, { now, title, phrases = [], mistakes = [], used = 
   if (s.session?.type !== 'papo') return s;
   const today = day(now);
   return { ...s, session: null, mistakes: addMistakes(s.mistakes, mistakes, `Conversa extra: ${title}`, today, now), log: addLog(s, 'papo', now, spent(s.session.startedAt, now), s.session.minutes),
-    phrases: addPhrases(applyRatings(s.phrases, used, today), phrases, `Conversa extra: ${title}`, today, now) };
+    phrases: addPhrases(gradeAll(s.phrases, used, today), phrases, `Conversa extra: ${title}`, today, now) };
 }
 export const challengeRound = (session, now) => { const m = (now - session.startedAt) / 60000; return m < 4 ? 0 : m < 7 ? 1 : 2; };
 
@@ -365,9 +446,9 @@ export function merge(a, b) {
   // Minutos: vale a última escolha feita de propósito. Sem escolha nova, vale o tempo de quem fez mais lições.
   const { minutes, cap, hold, askCap, paced } = other.paced > base.paced ? other : base;
   const gone = [...new Set([...a.gone, ...b.gone])].sort().slice(-3000), dead = new Set(gone);
-  const cards = (what, side) => { // frases e erros: um de cada, com o que tem mais uso
+  const cards = (what, side) => { // frases e erros: um de cada, com a revisão mais nova
     const all = new Map();
-    for (const p of [...newer[what], ...older[what]]) { if (dead.has(p.id)) continue; const k = p[side].toLowerCase(), q = all.get(k); if (!q || p.uses > q.uses) all.set(k, { ...p, id: q?.id ?? p.id }); }
+    for (const p of [...newer[what], ...older[what]]) { if (dead.has(p.id)) continue; const k = p[side].toLowerCase(), q = all.get(k); if (!q || (p.last ?? '') > (q.last ?? '') || (p.last ?? '') === (q.last ?? '') && p.uses > q.uses) all.set(k, { ...p, id: q?.id ?? p.id }); }
     return [...all.values()];
   };
   const voice = new Map([...older.voice, ...newer.voice].map(x => [x.id, x]));
@@ -377,7 +458,7 @@ export function merge(a, b) {
   return { ...base, minutes, cap, hold, askCap, paced, gone, changed: Math.max(a.changed, b.changed), course: newer.course, plusTime: newer.plusTime, away: null, ai: newer.ai ?? older.ai, time: newer.time, from, leveled, done, next: open(done, next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
     phrases: cards('phrases', 'en'), mistakes: cards('mistakes', 'right'), voice: [...voice.values()].sort((x, y) => x.date < y.date ? -1 : 1), log: [...log.values()].sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)), session: null };
 }
-const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio', 'treino', 'papo', 'complemento'];
+const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio', 'treino', 'papo', 'eco', 'jogo', 'complemento'];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const isDay = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x) && !Number.isNaN(Date.parse(x));
 export function readBackup(text) {
@@ -391,9 +472,9 @@ export function readBackup(text) {
   const done = Object.fromEntries(Object.entries(d.done).filter(([n, x]) => /^[1-9]\d{0,4}$/.test(n) && isDay(x?.date))
     .map(([n, x]) => [n, { date: x.date, planned: int(x.planned, 5, MAX_CAP), real: x.real == null ? null : int(x.real, 1, 1440) }]));
   const ids = new Set(), log = d.log.filter(x => isDay(x.date) && Number.isFinite(x.at)).slice(-20000)
-    .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
+    .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(x.type === 'eco' && Number.isInteger(x.h) && x.h >= 0 ? { h: int(x.h, 0, 9999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
   const phrases = d.phrases.slice(-5000).map((p, i) => { let id = cut(p.id); if (ids.has(id)) id += '-' + i; ids.add(id);
-    return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999) }; });
+    return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999), ...(p.s >= .001 && p.s <= 36500 && p.d >= 1 && p.d <= 10 && Number.isFinite(p.s + p.d) && isDay(p.last) ? { s: p.s, d: p.d, last: p.last } : {}) }; });
   const list = x => Array.isArray(x) ? x : [], stamp = x => Number.isFinite(x) && x > 0 ? x : 0;
   const mistakes = list(d.mistakes).filter(m => ['id', 'wrong', 'right'].every(k => typeof m?.[k] === 'string' && m[k])).slice(-1000).map((m, i) => { let id = cut(m.id); if (ids.has(id)) id += '-' + i; ids.add(id);
     return { id, wrong: cut(m.wrong), right: cut(m.right), tip: typeof m.tip === 'string' ? cut(m.tip) : '', source: typeof m.source === 'string' ? cut(m.source) : '', box: int(m.box, 1, 5), due: isDay(m.due) ? m.due : '2000-01-01', uses: int(m.uses, 0, 99999) }; });
@@ -408,6 +489,7 @@ export function readSaved(text) { // igual à cópia, mas mantém a lição em a
   const s = readBackup(text), x = JSON.parse(text).session;
   const ok = x && Number.isFinite(x.startedAt) && x.minutes >= 5 && x.minutes <= MAX_CAP && Array.isArray(x.ids) && (x.type === 'papo' ? Number.isInteger(x.i) && x.i >= 0 && ['during', 'after'].includes(x.phase) : x.type === 'desafio' ? x.phase === 'during' && Object.keys(s.done).length : x.n === s.next && ['during', 'after'].includes(x.phase));
   const w = JSON.parse(text).away;
+  if (x && (typeof x.own !== 'string' || !x.own.trim() || x.own.length > 200)) delete x.own; // situação escrita pela pessoa
   return { ...s, session: ok ? x : null, away: w && Object.hasOwn(SOURCES, w.src ?? '') && Number.isFinite(w.at) ? { src: w.src, at: w.at } : null };
 }
 

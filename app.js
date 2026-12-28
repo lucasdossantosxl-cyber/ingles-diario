@@ -1,6 +1,7 @@
 // Estado, ações e sincronização. As telas ficam em screens.js, as janelas em sheets.js e os pedaços em ui.js.
 import * as L from './logic.js';
 import { LESSONS, STARTER, CHALLENGE, TALKS } from './lessons.js';
+import { STORIES } from './stories.js';
 import * as store from './store.js';
 import * as cloud from './cloud.js';
 import * as device from './platform.js';
@@ -29,7 +30,7 @@ try {
   if (
     d?.day === today() &&
     d.n === (S.session?.n ?? null) &&
-    (S.session || d.draft.cards?.every(c => typeof c.en === 'string') || d.draft.train?.length)
+    (S.session || d.draft.cards?.every(c => typeof c.en === 'string') || d.draft.train?.length || d.draft.echo?.lines)
   )
     draft = d.draft;
 } catch {}
@@ -99,7 +100,7 @@ async function sync() {
       r = L.syncWith(S, text); // S pode ter mudado durante a espera
     if (r.text !== before) {
       const route0 = shown,
-        typing = ['after', 'quick', 'train'].includes(shown);
+        typing = ['after', 'quick', 'train', 'echo'].includes(shown);
       adopt(r.state);
       store.save(S);
       if (!sheet.open && !typing) render(true);
@@ -203,13 +204,24 @@ function beep() {
     o.stop(at + 0.25);
   });
 }
-const talk = i => {
-  const t = TALKS[i % TALKS.length];
+const talk = (i, own) => {
+  const t = own
+    ? {
+        ...TALKS[0],
+        level: level(),
+        title: 'Sua situação',
+        about: own,
+        situation: `Role-play a situation from my life. I describe it in my own words: “${own}”. You are the other person.`,
+        twist: 'Something unexpected happens and I must react.',
+      }
+    : TALKS[i % TALKS.length];
   return { ...t, i, focus: L.lessonAt(LESSONS, S.next).focus };
 };
+const level = () => L.lessonAt(LESSONS, S.next).level;
+const ready = () => L.missingLines(S, L.lessonLines(S, LESSONS, STARTER)); // frases das lições que ainda não são cartões
 const current = () =>
   S.session?.type === 'papo'
-    ? talk(S.session.i)
+    ? talk(S.session.i, S.session.own)
     : S.session?.type === 'desafio'
       ? { ...CHALLENGE, n: L.lastLesson(S), about: L.lessonAt(LESSONS, L.lastLesson(S)).title }
       : L.lessonAt(LESSONS, S.session?.n ?? S.next);
@@ -217,7 +229,7 @@ const promptNow = () =>
   L.buildPrompt(
     current(),
     S.session?.minutes ?? S.minutes,
-    S.phrases.filter(p => (S.session?.ids ?? L.duePhrases(S, today()).map(x => x.id)).includes(p.id)),
+    S.phrases.filter(p => (S.session?.ids ?? L.talkPhrases(S, today()).map(x => x.id)).includes(p.id)),
   );
 // O que as telas enxergam. Cada desenho recebe os valores do momento.
 const view = () => ({ S, draft, checked, today: today(), lesson: current() });
@@ -226,6 +238,7 @@ function route() {
   if (!S.ai) return 'start';
   if (S.session && L.isStale(S.session, now())) save({ ...S, session: null });
   if (S.session) return S.session.phase;
+  if (draft.echo) return 'echo';
   if (draft.train) return 'train';
   if (draft.cards) return 'quick';
   if (S.askCap) return 'done';
@@ -236,7 +249,7 @@ function route() {
 function goBack() {
   if (sheet.open) sheet.close();
   else if (shown === 'after') DO.back();
-  else if (['quick', 'train'].includes(shown)) DO.cancel();
+  else if (['quick', 'train', 'echo'].includes(shown)) DO.cancel();
   else if (shown === 'home' && extra) {
     extra = false;
     render();
@@ -320,6 +333,15 @@ const dailyUrl = () => L.calendarUrl(L.nextAt(now(), S.time), S.minutes, LINK);
 const reminder = () =>
   sheets.reminder({ S, native: device.NATIVE, reminding: device.reminding(), url: dailyUrl(), local: location.hostname === 'localhost' });
 
+function addCards(cards, source) {
+  const had = S.phrases.length;
+  save(L.addCards(S, { cards, now: now(), source }));
+  const n = S.phrases.length - had;
+  render(true);
+  DO.phrases();
+  toast(n ? `${n} ${n === 1 ? 'cartão guardado' : 'cartões guardados'}.` : 'Esses cartões você já tem.');
+}
+
 const DO = {
   ai: d => {
     draft.ai = d.k;
@@ -342,7 +364,7 @@ const DO = {
   },
   go: () => {
     const l = current(),
-      ids = l.type === 'conversa' ? L.duePhrases(S, today()).map(p => p.id) : [];
+      ids = l.type === 'conversa' ? L.talkPhrases(S, today()).map(p => p.id) : [];
     if (l.type === 'conversa') copy(promptNow());
     try {
       audio ??= new AudioContext();
@@ -416,6 +438,8 @@ const DO = {
     draft = {};
     if (d.v === 'revisao') draft = { review: true, cards: L.reviewCards(S, today()), at: 0, ratings: {}, startedAt: now() };
     else if (d.v === 'treino') draft = { train: L.training(S, LESSONS, now()), at: 0, startedAt: now() };
+    else if (d.v === 'jogo') draft = { game: true, train: L.game(S, L.gameLines(S, LESSONS, STORIES, STARTER), now()), at: 0, right: 0, startedAt: now() };
+    else if (d.v === 'eco') draft = { echo: L.nextStory(S, STORIES), at: 0, startedAt: now() };
     else if (d.v === 'desafio') {
       try {
         audio ??= new AudioContext();
@@ -427,7 +451,7 @@ const DO = {
     if (sheet.open) sheet.close();
     render();
   },
-  more: () => open(sheets.more({ S })),
+  more: () => open(sheets.more({ S, today: today() })),
   voice: () => open(sheets.voice({ S })),
   voicedone: d => {
     save(L.addVoice(S, { feel: +d.v, now: now() }));
@@ -436,11 +460,12 @@ const DO = {
     toast('Anotado. Guarde a gravação para comparar no mês que vem.');
   },
   talk: d => {
-    const i = +d.i,
-      ids = L.duePhrases(S, today()).map(p => p.id);
+    const own = d.own && field('own').replace(/\s+/g, ' ').slice(0, 200),
+      i = +d.i || 0,
+      ids = L.talkPhrases(S, today()).map(p => p.id);
     copy(
       L.buildPrompt(
-        talk(i),
+        talk(i, own),
         10,
         S.phrases.filter(p => ids.includes(p.id)),
       ),
@@ -449,7 +474,7 @@ const DO = {
       audio ??= new AudioContext();
       audio.resume();
     } catch {}
-    save({ ...S, session: { type: 'papo', i, startedAt: now(), minutes: 10, ids, phase: 'during' } });
+    save({ ...S, session: { type: 'papo', i, ...(own ? { own } : {}), startedAt: now(), minutes: 10, ids, phase: 'during' } });
     checked = new Set();
     draft = {};
     sheet.close();
@@ -465,13 +490,55 @@ const DO = {
     draft.answer = +d.i;
     const c = draft.train[draft.at];
     if (c.id) draft.ratings = { ...draft.ratings, [c.id]: c.opts[draft.answer] === c.en };
+    if (draft.game && c.opts[draft.answer] === c.en) draft.right++;
     render(true);
+  },
+  pick: d => {
+    draft.picked = [...(draft.picked ?? []), +d.i];
+    render(true);
+  },
+  unpick: d => {
+    draft.picked = draft.picked.filter(i => i !== +d.i);
+    render(true);
+  },
+  built: () => {
+    draft.answer = L.builtRight(draft.train[draft.at], draft.picked);
+    if (draft.answer) draft.right++;
+    render(true);
+  },
+  echonext: () => {
+    draft.at++;
+    render();
+    const x = draft.echo.lines[draft.at - 1];
+    if (x) say(x.en);
+  },
+  keepline: d => {
+    const i = +d.i,
+      k = draft.keep ?? [];
+    draft.keep = k.includes(i) ? k.filter(x => x !== i) : [...k, i];
+    render(true);
+  },
+  echodone: () => {
+    const { echo, keep = [], startedAt } = draft,
+      had = S.phrases.length;
+    save(
+      L.finishPractice(S, { type: 'eco', now: now(), startedAt, phrases: keep.map(i => echo.lines[i]), source: `História: ${echo.pt}`, h: echo.h }),
+    );
+    draft = {};
+    render();
+    const n = S.phrases.length - had;
+    toast(n ? `História feita. ${n} ${n === 1 ? 'flashcard novo' : 'flashcards novos'} para amanhã.` : 'História feita. O tempo já foi somado.');
   },
   trainnext: () => {
     draft.at++;
+    delete draft.picked;
     delete draft.answer;
     delete draft.dict;
-    if (draft.at === draft.train.length) {
+    if (draft.at === draft.train.length && draft.game) {
+      toast(`Você acertou ${draft.right} de ${draft.train.length}.`);
+      save(L.finishPractice(S, { type: 'jogo', now: now(), startedAt: draft.startedAt }));
+      draft = {};
+    } else if (draft.at === draft.train.length) {
       save(L.finishTraining(S, { now: now(), startedAt: draft.startedAt, ratings: draft.ratings }));
       draft = {};
     }
@@ -591,12 +658,19 @@ const DO = {
   },
   card: d => {
     const c = draft.cards[draft.at];
-    if (c.id) draft.ratings[c.id] = !!d.ok;
+    if (draft.review) {
+      const g = +d.g;
+      if (!Object.hasOwn(draft.ratings, c.id)) draft.ratings[c.id] = g; // vale a primeira resposta do dia
+      if (g === 1) draft.cards.push({ ...c, again: true }); // errou: volta no fim, até lembrar
+    } else if (c.id) draft.ratings[c.id] = !!d.ok;
     draft.at++;
     draft.open = false;
     if (draft.review && draft.at === draft.cards.length) {
+      const all = Object.values(draft.ratings),
+        hit = all.filter(g => g > 1).length;
       save(L.finishReview(S, { now: now(), startedAt: draft.startedAt, ratings: draft.ratings }));
       draft = {};
+      toast(`Revisão feita: lembrou ${hit} de ${all.length}.`);
     }
     render();
   },
@@ -619,7 +693,20 @@ const DO = {
   close: () => sheet.close(),
   remind: () => open(head('Lembrete') + reminder()),
   ics: () => file('ingles-de-hoje.ics', 'text/calendar', L.icsFile(now(), L.nextAt(now(), S.time), S.minutes, LINK)),
-  phrases: () => open(sheets.phrases({ S })),
+  phrases: () => open(sheets.phrases({ S, today: today(), ready: ready().length })),
+  flash: () => (L.dueCount(S, today()) ? DO.extra({ v: 'revisao' }) : DO.phrases()),
+  newcard: () => open(sheets.newcard()),
+  starter: () => addCards(ready(), 'Frases das lições'),
+  addcard: () => {
+    const en = field('cen');
+    if (!en) return toast('Escreva a frase em inglês.');
+    addCards([{ en, pt: field('cpt') }]);
+  },
+  addmany: () => {
+    const cards = L.parseCards($('#cmany').value);
+    if (!cards.length) return toast('Não achei cartões. Use uma linha para cada: inglês = português.');
+    addCards(cards);
+  },
   delfix: d => {
     if (!confirm('Apagar este erro do treino?')) return;
     save(L.dropMistake(S, d.id));
@@ -731,6 +818,7 @@ document.addEventListener('input', e => {
     $('#err').textContent = '';
     $('#manual').hidden = draft.found.length > 0;
   }
+  if (e.target.id === 'own') $('#owngo').hidden = e.target.value.trim().length < 5;
   if (['en', 'pt'].includes(e.target.id)) keep();
   if (['en', 'pt', 'paste'].includes(e.target.id)) keepDraft();
   if (e.target.id === 'dict') {

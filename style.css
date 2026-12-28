@@ -161,3 +161,11 @@ pre{white-space:pre-wrap;font:500 15px/1.5 Figtree,sans-serif;background:var(--c
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* 0.7 */
 .fix b{margin:2px 0}.fix s{text-decoration-color:var(--coral);text-decoration-thickness:2px}
+/* 0.8: flashcards, jogo e história */
+.grades{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.grades button{min-height:76px;border-radius:22px;background:var(--card);padding:8px 4px;display:grid;place-content:center;gap:2px}.grades b{font:750 19px/1.1 var(--display)}.grades span{font-size:14px;color:var(--soft)}.grades .g3{background:var(--ink);color:var(--bg)}.grades .g3 span{color:inherit}
+.bits,.built{display:flex;flex-wrap:wrap;gap:8px}.built{min-height:128px;align-content:flex-start;background:var(--card);border-radius:26px;padding:14px}
+.bit{min-height:48px;padding:10px 16px;border-radius:16px;background:var(--card);font-weight:700;font-size:18px;overflow-wrap:anywhere}.built .bit{background:var(--blue);color:#fff}
+.cloze{font:700 27px/1.35 var(--display)}.cloze i{font-style:normal;background:var(--sun);color:var(--on);border-radius:10px;padding:0 12px}
+.sheet .cta svg{width:20px;height:20px}
+.flash .en:first-child{border:0;padding:0}
+.home .links{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}.home .links .plain{padding:0 2px;justify-self:center}

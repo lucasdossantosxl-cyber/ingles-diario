@@ -1,6 +1,7 @@
 // As telas do app. Cada uma recebe `x`, o estado do momento, e devolve o HTML. As ações ficam em app.js.
 import * as L from './logic.js';
 import { LESSONS } from './lessons.js';
+import { STORIES } from './stories.js';
 import { ART, ICON } from './art.js';
 import { AI, LEVELS, PACE, aiPick, chips, esc, focusCard, foundCards, hm, icons, kind, label, phraseCard, stepList, week } from './ui.js';
 
@@ -21,15 +22,16 @@ export function start({ S, draft, lesson }) {
 }
 
 export function home({ S, lesson: l, today }) {
+  const due = L.dueCount(S, today);
   const back = Object.keys(S.done).length && !L.doneOn(S, L.addDays(today, -1)) && !L.doneOn(S, today), aula = l.type === 'aula';
-  return `<div class="screen home ${l.type}"><header class="top"><strong>${back ? 'Que bom te ver' : `Lição ${l.n}`}</strong>${icons(S)}</header>
+  return `<div class="screen home ${l.type}"><header class="top"><strong>${back ? 'Que bom te ver' : `Lição ${l.n}`}</strong>${icons(S, due)}</header>
     <section class="hero"><div class="art">${ART[l.type]}</div>
       <div class="chips"><span class="chip">${kind(l)}</span><span class="chip time">${S.minutes} min</span><span class="chip lvl">${l.level}${l.round > 1 ? `, volta ${l.round}` : ''}</span></div>
       <h1>${esc(l.title)}</h1><p class="en" ${l.en ? 'lang="en"' : ''}>${aula ? esc(l.en) : `Por voz, no ${AI[S.ai][0]}`}</p></section>
     ${week(S)}
     <section class="panel todo"><h2>O que você vai fazer</h2>${stepList(l, S.minutes)}</section>
     <a class="cta" data-do="go" href="${aula ? l.url : AI[S.ai][1]}" target="_blank" rel="noopener">${aula ? 'Abrir aula' : 'Copiar e abrir'}${ICON.out}</a>
-    <div class="links"><button class="plain" data-do="quick">Só tenho 5 min</button><button class="plain" data-do="later">Estudar mais tarde</button><button class="plain" data-do="plus">Outros estudos</button></div></div>`;
+    <div class="links"><button class="plain" data-do="quick">Só tenho 5 min</button><button class="plain" data-do="later">Estudar mais tarde</button><button class="plain" data-do="flash">Flashcards${due ? `: ${due} hoje` : ''}</button><button class="plain" data-do="more">Mais treinos</button></div></div>`;
 }
 
 export function during({ S, lesson: l, checked }) {
@@ -68,15 +70,16 @@ const capQuestion = () => `<div class="screen done"><div class="art">${ART.feito
 
 export function done({ S, draft, today }) {
   if (S.askCap) return capQuestion();
-  const quick = !L.doneOn(S, today), next = quick ? 'licao' : L.nextExtra(S, today);
+  const quick = !L.doneOn(S, today), next = quick ? 'licao' : L.nextExtra(S, today, L.newStory(S, STORIES, L.lessonAt(LESSONS, S.next).level));
   const [what, mins] = {
-    revisao: ['Revisar suas frases', '5 min'],
+    revisao: ['Revisar seus flashcards', '5 min'],
+    eco: ['Ouvir uma história nova', '5 min'],
     treino: ['Treinar ouvido e gramática', '5 min'],
     desafio: ['Desafio de fala', '9 min'],
     licao: [quick ? 'Fazer a lição de hoje' : 'Fazer a próxima lição', `${S.minutes} min`],
   }[next];
   const text = quick ? 'A lição continua esperando, sem atraso.' : `Você estudou ${hm(L.progress(S, today).today)} hoje. Amanhã: ${esc(L.lessonAt(LESSONS, S.next).title)}.`;
-  return `<div class="screen done"><header class="top"><strong>${quick ? 'Revisão feita' : `Lição ${L.lastLesson(S)} feita`}</strong>${icons(S)}</header>
+  return `<div class="screen done"><header class="top"><strong>${quick ? 'Revisão feita' : `Lição ${L.lastLesson(S)} feita`}</strong>${icons(S, L.dueCount(S, today))}</header>
     <div class="art">${ART.feito}</div><h1>${draft.up ? `Agora são ${S.minutes} minutos` : 'Feito por hoje'}</h1><p>${text}</p>${week(S)}
     <div class="more"><p><b>Quer evoluir mais rápido?</b> É opcional.</p><button class="cta" data-do="extra" data-v="${next}"><span>${what}</span><span class="mins">${mins}</span></button></div>
     <div class="two"><button class="ghost" data-do="more">Escolher treino</button><button class="ghost" data-do="plus">Outros estudos</button></div>
@@ -104,20 +107,57 @@ function dictation(c, draft, header, next) {
     <div class="two"><button class="cta" data-do="say" data-t="${esc(c.en)}">${ICON.play}Ouvir</button><button class="ghost" data-do="slow" data-t="${esc(c.en)}">Mais devagar</button></div>
     ${r ? result() : ask()}</div>`;
 }
+const sentence = c => `<div class="answer" role="status"><b>${c.good ? 'Isso mesmo' : 'Quase'}</b><p class="heard" lang="en">${esc(c.full)}</p>${c.pt ? `<p class="note">${esc(c.pt)}</p>` : ''}
+  <button class="ghost" data-do="say" data-t="${esc(c.full)}">${ICON.play}Ouvir e repetir</button></div>`;
+function gap(c, draft, header, next) {
+  const a = draft.answer, open = a === undefined;
+  return `<div class="screen quick train">${header}<h1>Qual palavra falta?</h1><p class="note">${esc(c.pt)}</p>
+    <p class="cloze" lang="en">${esc(c.before)}<i>${open ? '?' : esc(c.en)}</i>${esc(c.after)}</p>
+    <div class="group" role="group">${c.opts.map((o, i) => `<button class="opt ${!open && o === c.en ? 'good' : !open && a === i ? 'bad' : ''}" data-do="choose" data-i="${i}" ${open ? '' : 'disabled'}><span lang="en">${esc(o)}</span></button>`).join('')}</div>
+    ${open ? '' : `${sentence({ ...c, good: c.opts[a] === c.en })}<div class="push">${next}</div>`}</div>`;
+}
+function build(c, draft, header, next) {
+  const picked = draft.picked ?? [], open = draft.answer === undefined;
+  const bit = (i, act) => `<button class="bit" data-do="${act}" data-i="${i}" lang="en">${esc(c.bits[i])}</button>`;
+  return `<div class="screen quick train">${header}<h1>Monte a frase</h1><p class="note">${esc(c.pt)}</p>
+    <div class="built" aria-label="Sua frase">${picked.map(i => open ? bit(i, 'unpick') : `<span class="bit" lang="en">${esc(c.bits[i])}</span>`).join('') || '<span class="note">Toque nas palavras, na ordem.</span>'}</div>
+    ${open ? `<div class="bits">${c.bits.map((_, i) => picked.includes(i) ? '' : bit(i, 'pick')).join('')}</div>
+      ${picked.length === c.bits.length ? '<div class="push"><button class="cta" data-do="built">Conferir</button></div>' : ''}`
+    : `${sentence({ full: c.en, good: draft.answer })}<div class="push">${next}</div>`}</div>`;
+}
 export function train({ draft }) {
   const c = draft.train[draft.at], n = draft.train.length;
-  const header = top(`Treino, ${draft.at + 1} de ${n}`, 'cancel', 'Sair'), next = `<button class="cta" data-do="trainnext">${draft.at === n - 1 ? 'Terminar' : 'Próxima'}</button>`;
-  return (c.kind === 'escolha' ? choice : dictation)(c, draft, header, next);
+  const header = top(`${draft.game ? 'Jogo' : 'Treino'}, ${draft.at + 1} de ${n}`, 'cancel', 'Sair'), next = `<button class="cta" data-do="trainnext">${draft.at === n - 1 ? 'Terminar' : 'Próxima'}</button>`;
+  return ({ escolha: choice, lacuna: gap, montar: build }[c.kind] ?? dictation)(c, draft, header, next);
 }
 
-export function quick({ draft }) {
-  const c = draft.cards[draft.at], name = draft.review ? 'Revisão' : '5 minutos';
+// História curta: ouvir sem ler, repetir frase por frase, contar sem ler e conferir.
+export function echo({ draft }) {
+  const s = draft.echo, step = draft.at, all = s.lines.map(l => l.en).join(' '), x = s.lines[step - 1], n = s.lines.length;
+  const page = (name, body) => `<div class="screen quick train">${top(name, 'cancel', 'Sair')}${body}</div>`;
+  const listen = t => `<div class="two"><button class="cta" data-do="say" data-t="${esc(t)}">${ICON.play}Ouvir</button><button class="ghost" data-do="slow" data-t="${esc(t)}">Mais devagar</button></div>`;
+  const next = t => `<div class="push"><button class="cta" data-do="echonext">${t}</button></div>`;
+  if (!step) return page('História, ouvir', `<h1 lang="en">${esc(s.title)}</h1><p class="note">${esc(s.pt)}. Ouça uma ou duas vezes, sem ler. Não precisa entender tudo.</p>${listen(all)}${next('Já ouvi')}`);
+  if (x) return page(`História, repetir ${step} de ${n}`, `<h1>Ouça e repita junto</h1><section class="flash"><p class="en" lang="en">${esc(x.en)}</p><p>${esc(x.pt)}</p></section>${listen(x.en)}${next(step === n ? 'Agora sem ler' : 'Próxima frase')}`);
+  if (step === n + 1) return page('História, contar', `<h1>Conte a história em voz alta</h1><p class="note">Use as suas palavras. Pode errar e pode mudar a ordem. Estas pistas ajudam:</p>
+    <div class="bits">${s.keys.map(k => `<span class="bit" lang="en">${esc(k)}</span>`).join('')}</div>${next('Contei')}`);
+  return page('História, conferir', `<h1>O que faltou?</h1><p class="note">Leia e compare com o que você falou. Toque nas frases que quer guardar nos flashcards.</p>
+    <div class="group">${s.lines.map((l, i) => `<button class="use" data-do="keepline" data-i="${i}" aria-pressed="${!!draft.keep?.includes(i)}"><span class="n">${ICON.check}</span><span lang="en">${esc(l.en)}</span></button>`).join('')}</div>
+    <div class="push"><button class="cta" data-do="echodone">Terminar</button></div>`);
+}
+
+const inDays = n => n === 1 ? 'volta amanhã' : `volta em ${n} dias`;
+const grades = (c, today) => `<div class="grades">${[[1, 'Errei'], [2, 'Difícil'], [3, 'Lembrei']].map(([g, name]) =>
+  `<button data-do="card" data-g="${g}" class="g${g}"><b>${name}</b><span>${g === 1 ? 'repete já' : c.again || c.due > today ? 'segue' : inDays(L.daysAway(c, g, today))}</span></button>`).join('')}</div>`;
+
+export function quick({ draft, today }) {
+  const c = draft.cards[draft.at], name = draft.review ? 'Flashcards' : '5 minutos';
   if (!c) return `<div class="screen quick">${top(name, 'cancel', 'Sair')}<h1 style="font-size:36px">Agora crie uma sua</h1>
     <p class="note">Mude uma parte da frase para falar do seu dia. Diga em voz alta antes de escrever.</p>${phraseCard(draft.cards.at(-1))}${ownPhrase(draft)}
     <div class="push"><button class="cta" data-do="quickdone">Feito</button><button class="plain" data-do="quickdone" data-skip="1">Pular frase por hoje</button></div></div>`;
   const front = c.pt ? `<h1>${esc(c.pt)}</h1>` : draft.open ? '' : `<button class="cta" data-do="say" data-t="${esc(c.en)}">${ICON.play}Ouvir a frase</button>`;
   const answer = draft.open ? `<p class="en" lang="en">${esc(c.en)}</p><button class="ghost" style="background:#fff;color:#15162B" data-do="say" data-t="${esc(c.en)}">${ICON.play}Ouvir e repetir 3 vezes</button>` : '';
-  return `<div class="screen quick">${top(`${name}, frase ${draft.at + 1} de ${draft.cards.length}`, 'cancel', 'Sair')}
+  return `<div class="screen quick">${top(draft.review ? `${name}, ${draft.cards.length - draft.at === 1 ? 'último' : `faltam ${draft.cards.length - draft.at}`}` : `${name}, frase ${draft.at + 1} de ${draft.cards.length}`, 'cancel', 'Sair')}
     <section class="flash"><p><b>${c.pt ? 'Diga em inglês, em voz alta' : 'Ouça e repita sem ler'}</b></p>${front}${answer}</section>
-    ${draft.open ? '<div class="two"><button class="ghost" style="min-height:64px;background:var(--card)" data-do="card">Ainda não</button><button class="cta" data-do="card" data-ok="1">Consegui</button></div>' : '<button class="cta" data-do="reveal">Ver a resposta</button>'}</div>`;
+    ${draft.open && draft.review ? grades(c, today) : draft.open ? '<div class="two"><button class="ghost" style="min-height:64px;background:var(--card)" data-do="card">Ainda não</button><button class="cta" data-do="card" data-ok="1">Consegui</button></div>' : '<button class="cta" data-do="reveal">Ver a resposta</button>'}</div>`;
 }

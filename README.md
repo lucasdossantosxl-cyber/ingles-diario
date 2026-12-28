@@ -4,7 +4,7 @@
 
 Uma tarefa de inglês por dia, alternando aula e conversa por voz com IA. Feito para quem trabalha em TI e quer sair do A2.
 
-Versão atual: **0.7.1**. O número aparece no fim de **Ajustes**.
+Versão atual: **0.8.0**. O número aparece no fim de **Ajustes**.
 
 ## Usar
 - **No navegador:** https://lucasdossantosxl-cyber.github.io/ingles-diario/
@@ -15,7 +15,9 @@ Versão atual: **0.7.1**. O número aparece no fim de **Ajustes**.
 1. Abra o app e faça a tarefa do dia: uma aula ou uma conversa por voz com a IA.
 2. Na conversa, diga “finish” no fim. Copie a resposta da IA e cole no app: ele guarda as frases e os seus erros.
 3. Toque em **Feito**. Se quiser mais, faça o treino, que usa os seus erros.
-4. Uma vez por mês, grave a **Fala do mês** e compare com a anterior.
+4. Revise os **Flashcards** do dia. Dá para criar os seus, colar uma lista ou trazer texto do Anki. Cada um volta perto do dia em que você iria esquecer.
+5. Em **Mais treinos** há uma história curta para ouvir, repetir e contar, um jogo de palavras e conversas com a sua própria situação.
+6. Uma vez por mês, grave a **Fala do mês** e compare com a anterior.
 
 ## Atualizar sem perder o progresso
 - **No site:** não precisa fazer nada. A versão nova baixa sozinha e vale na próxima vez que você abrir.

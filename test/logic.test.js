@@ -367,3 +367,91 @@ test('dados novos passam pela cópia e lixo é descartado', () => {
   assert.deepEqual([bad.mistakes.length, bad.mistakes[0].box, bad.voice, bad.leveled], [1, 5, [], 0]);
   assert.deepEqual(L.readBackup(JSON.stringify({ ...s, mistakes: undefined, voice: undefined })).mistakes, []); // cópia da versão anterior
 });
+
+// ---------- 0.8: flashcards, jogo, história e situação própria ----------
+const { remember, wait } = await import('../fsrs.js');
+const { STORIES } = await import('../stories.js');
+const card = (id, o = {}) => ({ id, pt: 'pt ' + id, en: 'Phrase number ' + id, source: 'x', box: 1, due: '2026-12-01', uses: 0, ...o });
+test('FSRS: lembrar afasta, difícil afasta menos, errar aproxima', () => {
+  const first = remember(null, 0, 3); assert.deepEqual([first.s, wait(first.s)], [2.3065, 2]);
+  const [bad, hard, good] = [1, 2, 3].map(g => remember({ s: 10, d: 5 }, 10, g).s);
+  assert.ok(bad < 10 && hard > 10 && good > hard);
+  assert.equal(wait(99999), 180); assert.equal(wait(.001), 1);
+});
+test('flashcard: nota muda o dia, e adiantar não infla', () => {
+  const p = card('a'), g = L.grade(p, 3, '2026-12-01');
+  assert.deepEqual([g.due, g.last, g.uses, g.box], ['2026-12-03', '2026-12-01', 1, 2]);
+  assert.deepEqual([L.grade(p, 1, '2026-12-01').due, L.grade(p, 1, '2026-12-01').uses], ['2026-12-02', 0]);
+  assert.ok(L.grade(card('b', { box: 4, uses: 3, due: '2026-12-01' }), 3, '2026-12-01').due > '2026-12-20'); // cartão antigo não recomeça do zero
+  let s = { ...L.newState(), phrases: [g] };
+  s = L.finishReview(s, { now: T(1), startedAt: T(1) - 60000, ratings: { a: 3 } });
+  assert.deepEqual([s.phrases[0].due, s.phrases[0].uses], ['2026-12-03', 2]);
+  s = L.finishReview(s, { now: T(2), startedAt: T(2) - 60000, ratings: { a: 1 } });
+  assert.equal(s.phrases[0].due, '2026-12-03'); assert.equal(s.phrases[0].last, '2026-12-02');
+});
+test('baralho: aceita vários formatos e nada perigoso muda', () => {
+  assert.deepEqual(L.parseCards('I’m on it. = Pode deixar.\n\n#separator:tab\nHello\tOlá<br>\nWell-known - Conhecido\nOnly English'),
+    [{ en: 'I’m on it.', pt: 'Pode deixar.' }, { en: 'Hello', pt: 'Olá' }, { en: 'Well-known', pt: 'Conhecido' }, { en: 'Only English', pt: '' }]);
+  assert.deepEqual(L.parseCards('PT: oi\nEN: Hi'), [{ pt: 'oi', en: 'Hi' }]); assert.deepEqual(L.parseCards(' \n123'), []);
+});
+test('baralho grande entra 10 por dia e a cobrança tem limite', () => {
+  const cards = Array.from({ length: 25 }, (_, i) => ({ en: 'Card ' + i, pt: 'x' }));
+  let s = L.addCards(L.newState(), { cards, now: T(1) });
+  const per = d => s.phrases.filter(p => p.due === d).length;
+  assert.deepEqual([per('2026-12-01'), per('2026-12-02'), per('2026-12-03')], [10, 10, 5]);
+  s = L.addCards(s, { cards: [...cards, { en: 'New', pt: '' }], now: T(1) }); assert.deepEqual([s.phrases.length, per('2026-12-03')], [26, 6]);
+  assert.equal(L.dueCount(s, '2026-12-01'), 10); assert.equal(L.dueCount(s, '2027-12-01'), L.SESSION); assert.equal(L.reviewCards(s, '2027-12-01').length, L.SESSION);
+  s = L.finishReview(s, { now: T(1), startedAt: T(1), ratings: {} }); assert.equal(L.dueCount(s, '2026-12-01'), 0);
+});
+test('memória do cartão passa pela cópia e pela junção; valor estranho é descartado', () => {
+  const g = L.grade(card('a'), 3, '2026-12-01'), s = { ...L.newState(), ai: 'claude', phrases: [g] };
+  assert.deepEqual(L.readBackup(JSON.stringify(s)).phrases[0], g);
+  for (const bad of [{ s: 'x' }, { s: -1 }, { d: 99 }, { last: '<b>' }, { s: null }]) assert.equal(L.readBackup(JSON.stringify({ ...s, phrases: [{ ...g, ...bad }] })).phrases[0].last, undefined);
+  const later = { ...s, phrases: [L.grade(g, 1, '2026-12-05')], changed: 1 }, older = { ...s, changed: 9 };
+  for (const m of [L.merge(later, older), L.merge(older, later)]) assert.equal(m.phrases[0].last, '2026-12-05'); // vale a revisão mais nova, mesmo sendo um erro
+});
+test('jogo: toda rodada tem resposta possível', () => {
+  const lines = STORIES.flatMap(s => s.lines), s = { ...L.newState(), phrases: [card('a', { en: 'I’m on it right now.', pt: 'x' })] };
+  for (let k = 1; k < 200; k++) {
+    const g = L.game(s, lines, T(1) + k * 7919); assert.equal(g.length, 6); assert.ok(g.some(c => (c.full ?? c.en) === 'I’m on it right now.'));
+    for (const c of g) if (c.kind === 'lacuna') { assert.equal(c.before + c.en + c.after, c.full); assert.equal(new Set(c.opts).size, 3); assert.ok(c.opts.includes(c.en)); assert.doesNotMatch(c.before + c.after, /undefined/); }
+      else { const left = c.bits.map((b, i) => i), pick = L.pieces(c.en).map(w => left.splice(left.findIndex(i => c.bits[i] === w), 1)[0]); assert.ok(L.builtRight(c, pick)); assert.ok(!L.builtRight(c, pick.slice(1))); }
+  }
+  assert.deepEqual(L.pieces('“The team’s ready,” I said.'), ['The', 'team’s', 'ready', 'I', 'said']);
+});
+test('histórias seguem a ordem das lições e só usam gramática já vista', () => {
+  // [padrão, lição em que o foco aparece]
+  const SEEN = [[/\bcould\b/i, 3], [/\bgoing to\b/i, 5], [/\b(was|were|did|didn’t|had|went|said|started|asked)\b/i, 9], [/\bsorry for\b/i, 13], [/\b(like|likes) \w+ing\b/i, 17], [/\bthere (is|are|was|were)\b/i, 21], [/\b(have|has|’ve) (\w+ )?(been|made|\w+ed)\b/i, 23],
+    [/\bif\b/i, 27], [/\bwould you mind\b/i, 29], [/\bsuggest\w* \w+ing\b/i, 35], [/\b(was|were) \w+ing\b/i, 37], [/\bmight\b/i, 47], [/\bused to\b/i, 57], [/\bif I were\b/i, 59], [/\b(was|were) (offered|restored|\w+ied)\b(?! about)/i, 61], [/\bdespite\b/i, 63], [/\bbeen \w+ing\b/i, 71], [/\bso that\b/i, 73], [/\bavoid\w* \w+ing\b/i, 75], [/\bhad (\w+ed|gone|seen)\b/i, 77], [/\brather\b/i, 83], [/\bso \w+ that\b/i, 85], [/\bhaving the \w+ \w+ed\b/i, 89], [/\b(said|told us) that\b/i, 91]];
+  const LATE = /\bhadn’t\b|\bwould have\b/i; // nenhuma lição ensina
+  for (const s of STORIES) {
+    assert.equal(LESSONS[s.from - 1].level, s.level, s.title); assert.ok(s.from % 2 && s.lines.length === 5 && s.keys.length === 5 && s.lines.every(l => l.en && l.pt), s.title);
+    for (const { en } of s.lines) { assert.doesNotMatch(en, LATE); for (const [re, n] of SEEN) if (re.test(en)) assert.ok(s.from >= n, `${s.title} (lição ${s.from}) usa ${re}, da lição ${n}: ${en}`); }
+  }
+  for (const n of [1, 25, 59]) assert.equal(STORIES.filter(s => s.from === n).length, 2); // quem começa em qualquer nível tem duas
+});
+test('simulação: do primeiro ao último dia, nada aparece antes da hora', () => {
+  for (const start of [1, 25, 59]) {
+    let s = { ...L.newState(), ai: 'claude', next: start }, told = [], offered = 0;
+    for (let d = 1; d <= 92 - start + 1; d++) {
+      const now = T(1) + d * 864e5, today = L.day(now), n = s.next, { level } = L.lessonAt(LESSONS, n);
+      const lines = L.lessonLines(s, LESSONS, []); assert.ok(lines.every(x => x.pt && LESSONS.slice(0, n).some(l => l.focus.good === x.en)));
+      for (const c of L.game(s, L.gameLines(s, LESSONS, STORIES, []), now)) { const en = c.full ?? c.en; assert.ok(lines.some(x => x.en === en) || STORIES.some(x => x.from <= n && x.lines.some(l => l.en === en)), `lição ${n}: ${en}`); }
+      if (L.newStory(s, STORIES, level)) { const x = L.nextStory(s, STORIES); offered++; assert.ok(x.from <= n && !told.includes(x.h)); told.push(x.h);
+        s = L.finishPractice(s, { type: 'eco', now, startedAt: now - 3e5, phrases: [x.lines[0]], source: 'História: ' + x.pt, h: x.h }); assert.equal(L.lastLesson(s), Math.max(start - 1, n - 1)); }
+      assert.ok(L.talkPhrases(s, '2099-01-01').every(p => !p.source.startsWith('História')));
+      s = L.finishLesson(s, { n, now, source: 'x', phrases: [{ en: 'Mine ' + n, pt: 'x' }] });
+    }
+    assert.equal(offered, STORIES.filter(x => x.from >= start).length); assert.equal(s.next, 93);
+    assert.equal(L.nextStory({ ...s, next: 1 }, STORIES).from, 1); // voltou para o básico: história do básico
+    assert.equal(L.readBackup(JSON.stringify(s)).log.filter(x => x.type === 'eco' && Number.isInteger(x.h)).length, offered);
+  }
+});
+test('história nova vem antes do treino, e só no dia em que é nova', () => {
+  const s = L.finishLesson(L.newState(), { n: 1, now: T(1), source: 'x' });
+  assert.deepEqual([L.nextExtra(s, '2026-12-01', true), L.nextExtra(s, '2026-12-01')], ['eco', 'treino']);
+});
+test('situação própria: volta depois de fechar, e texto estranho não entra', () => {
+  const base = { ...L.newState(), ai: 'claude' }, open = own => L.readSaved(JSON.stringify({ ...base, session: { type: 'papo', i: 0, own, startedAt: T(1), minutes: 10, ids: [], phase: 'during' } })).session.own;
+  assert.deepEqual([open('explicar um atraso'), open('x'.repeat(201)), open({}), open('')], ['explicar um atraso', undefined, undefined, undefined]);
+});
