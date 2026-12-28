@@ -8,3 +8,4 @@ www/
 google-services.json
 GoogleService-Info.plist
 /ios/App/CapApp-SPM/symlinks/capacitor-ios
+_site/
