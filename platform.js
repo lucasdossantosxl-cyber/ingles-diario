@@ -16,5 +16,7 @@ export async function file(name, type, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 export const reminding = () => false;
-export const remind = async () => false;
+export const remind = async () => false; // no site, o lembrete é a agenda
+export const later = async () => false;
+export const dropLater = () => {};
 export function start() { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }

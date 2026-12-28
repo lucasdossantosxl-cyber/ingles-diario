@@ -169,7 +169,7 @@ test('começar em 30 libera até 45', () => {
   assert.equal(L.setMinutes(L.newState(), 15).cap, 30);
 });
 test('nível B1 vem depois do A2 e muda o prompt', () => {
-  assert.deepEqual([LESSONS.length, LESSONS[23].level, LESSONS[24].level], [40, 'A2', 'B1']);
+  assert.deepEqual([LESSONS.length, LESSONS[23].level, LESSONS[24].level, LESSONS[57].level, LESSONS[58].level], [92, 'A2', 'B1', 'B1', 'B2']);
   assert.match(L.buildPrompt(LESSONS[25], 10, []), /moving to B1/);
 });
 test('cópia com valores estranhos não quebra o app', () => {
@@ -195,7 +195,7 @@ test('última lição feita acompanha a troca de nível', () => {
 test('versão do cache acompanha a do app', async () => {
   const { readFileSync } = await import('node:fs'), f = n => readFileSync(new URL('../' + n, import.meta.url), 'utf8');
   const v = JSON.parse(f('package.json')).version.replace(/\.0$/, '');
-  assert.ok(f('sw.js').includes(`'ingles-${v}'`) && f('app.js').includes(`Versão ${v}`));
+  assert.ok(f('sw.js').includes(`'ingles-${v}'`) && f('sheets.js').includes(`Versão ${v} `));
 });
 test('cópia adulterada: descarta o que não conhece e não quebra', () => {
   const p = { id: 'a', pt: 'x'.repeat(9999), en: 'Hi', source: '', box: 999, due: 'zzz', uses: '<b>' };
@@ -223,14 +223,14 @@ test('mesma frase duas vezes no mesmo envio entra uma vez', () => {
 });
 test('cada par tem um foco completo, usado no prompt', () => {
   LESSONS.forEach((l, i) => { assert.ok(Object.values(l.focus).every(x => x.length > 3)); assert.equal(l.focus, LESSONS[i ^ 1].focus); });
-  assert.equal(new Set(LESSONS.map(l => l.focus.name)).size, 20);
+  assert.equal(new Set(LESSONS.map(l => l.focus.name)).size, 46);
   assert.match(L.buildPrompt(LESSONS[1], 10, []), /Language focus: present simple/);
 });
 test('lições alternam e recomeçam depois da última', () => {
   LESSONS.forEach((l, i) => assert.equal(l.type, i % 2 ? 'conversa' : 'aula'));
-  const again = L.lessonAt(LESSONS, 41);
-  assert.deepEqual([again.round, again.level, again.type, L.lessonAt(LESSONS, 56).title, L.lessonAt(LESSONS, 57).round], [2, 'B1', 'aula', LESSONS[39].title, 3]);
-  assert.match(L.buildPrompt(L.lessonAt(LESSONS, 42), 10, []), /more difficult/);
+  const again = L.lessonAt(LESSONS, 93);
+  assert.deepEqual([again.round, again.level, again.type, L.lessonAt(LESSONS, 160).title, L.lessonAt(LESSONS, 161).round], [2, 'B1', 'aula', LESSONS[91].title, 3]);
+  assert.match(L.buildPrompt(L.lessonAt(LESSONS, 94), 10, []), /more difficult/);
 });
 
 test('outros estudos somam no total, mas não avançam a lição', () => {
@@ -281,7 +281,7 @@ test('conversa extra guarda frases e tempo sem mexer na lição', () => {
   s = L.finishTalk(s, { now: T(1), title: 'X', phrases: [{ pt: 'a', en: 'Hello' }] });
   assert.deepEqual([s.next, s.toward, s.phrases.length, s.log[0].type, s.log[0].min, s.session], [1, 0, 1, 'papo', 10, null]);
   assert.equal(L.finishTalk(s, { now: T(1), title: 'X' }), s);
-  assert.deepEqual([TALKS.filter(t => t.level === 'A2').length, TALKS.length], [6, 12]);
+  assert.deepEqual([TALKS.filter(t => t.level === 'A2').length, TALKS.length], [6, 16]);
 });
 
 test('sincronizar: dois aparelhos chegam ao mesmo resultado e param de gravar', () => {
@@ -304,4 +304,66 @@ test('sincronizar: não interrompe a lição aberta, a menos que ela já tenha s
   assert.equal(L.syncWith(open, L.cloudText({ ...base, time: '07:00', changed: 9 })).state.session.n, 1);
   assert.equal(L.syncWith(open, L.cloudText(L.finishLesson(base, { n: 1, now: T(1) }))).state.session, null);
   assert.throws(() => L.syncWith(base, '{"lixo":1}'));
+});
+
+// ---------- 0.7 ----------
+const REPLY = 'Great job!\nPT: Preciso de ajuda.\nEN: I need help.\n\nYour mistakes:\n\n1. **ERRADO:** He have a problem.\n**CERTO:** He has a problem.\n**DICA:** Com he, use has.\n\n2. ERRADO: I am agree\nCERTO: I agree\nDICA: Agree já é verbo.\n\nSee you tomorrow!';
+test('lê os erros da conversa sem estragar as frases', () => {
+  assert.deepEqual(L.parsePhrases(REPLY), [{ pt: 'Preciso de ajuda.', en: 'I need help.' }]);
+  assert.deepEqual(L.parseMistakes(REPLY), [{ wrong: 'He have a problem.', right: 'He has a problem.', tip: 'Com he, use has.' }, { wrong: 'I am agree', right: 'I agree', tip: 'Agree já é verbo.' }]);
+  const line = 'PT: oi EN: Hello ERRADO: He go CERTO: He goes DICA: he pede -s';
+  assert.deepEqual([L.parsePhrases(line), L.parseMistakes(line)], [[{ pt: 'oi', en: 'Hello' }], [{ wrong: 'He go', right: 'He goes', tip: 'he pede -s' }]]);
+  assert.deepEqual(L.parseMistakes(L.buildPrompt(LESSONS[1], 10, [])), []); // colou o próprio prompt
+  assert.deepEqual(L.parseMistakes('ERRADO: I am late\nCERTO: I’m late'), []); // é a mesma frase
+  assert.deepEqual(L.parsePhrases('PT: Está certo: vamos amanhã.\nEN: Right: let’s go tomorrow.'), [{ pt: 'Está certo: vamos amanhã.', en: 'Right: let’s go tomorrow.' }]);
+});
+test('erro da conversa entra no treino, avança e volta se repetir', () => {
+  const [m] = L.parseMistakes(REPLY), one = { n: 1, now: T(1), source: 'x', mistakes: [m] };
+  let s = L.finishLesson(L.newState(), one);
+  const c = L.training(s, LESSONS, T(1))[3];
+  assert.deepEqual([c.id, c.en, [...c.opts].sort()], [s.mistakes[0].id, m.right, [m.wrong, m.right].sort((a, b) => a < b ? -1 : 1)]);
+  s = L.finishTraining(s, { now: T(1), startedAt: T(1) - 60000, ratings: { [c.id]: true } });
+  assert.deepEqual([s.mistakes[0].box, s.mistakes[0].due], [2, '2026-12-04']);
+  assert.equal(L.training(s, LESSONS, T(2))[3].id, undefined); // ainda não é hora
+  s = L.finishLesson(s, { ...one, n: 2, now: T(2) });
+  assert.deepEqual([s.mistakes.length, s.mistakes[0].box, s.mistakes[0].due], [1, 1, '2026-12-02']);
+  const gone = L.dropMistake(s, s.mistakes[0].id);
+  assert.deepEqual([L.merge(gone, s).mistakes.length, L.merge(s, gone).mistakes.length], [0, 0]);
+});
+test('frase não marcada fica como estava', () => {
+  let s = L.finishLesson(L.newState(), { n: 1, now: T(1), phrases: [{ pt: 'a', en: 'One' }] });
+  s = L.finishLesson(s, { n: 2, now: T(5), used: {} });
+  assert.deepEqual([s.phrases[0].box, s.phrases[0].uses, s.phrases[0].due], [1, 0, '2026-12-02']);
+});
+test('fala do mês: pede depois de 5 lições e a cada 30 dias', () => {
+  let s = run(L.newState(), seq(4)); assert.equal(L.voiceDue(s, '2026-12-05'), false);
+  s = run(s, [5]); assert.equal(L.voiceDue(s, '2026-12-05'), true);
+  s = L.addVoice(L.addVoice(s, { feel: 0, now: T(5) }), { feel: 2, now: T(5) });
+  assert.deepEqual(s.voice, [{ id: 'fala-2026-12-05', date: '2026-12-05', feel: 2 }]);
+  assert.deepEqual([L.voiceDue(s, '2027-01-03'), L.voiceDue(s, '2027-01-04')], [false, true]);
+  assert.equal(L.addVoice(s, { feel: 9, now: T(6) }), s);
+});
+test('aviso de hoje some quando a tarefa foi feita', () => {
+  const s = { ...L.newState(), time: '20:00' }, first = x => L.day(L.reminderTimes(x, T(1))[0]);
+  assert.equal(first(s), '2026-12-01');
+  assert.equal(first(L.finishLesson(s, { n: 1, now: T(1) })), '2026-12-02');
+  assert.equal(first(L.finishQuick(s, { now: T(1) })), '2026-12-02');
+  assert.equal(L.day(L.reminderTimes(L.finishLesson(s, { n: 1, now: T(1) }), T(1, 21))[0]), '2026-12-02'); // já passou da hora: não pula amanhã
+  const all = L.reminderTimes(s, T(1)); assert.equal(new Set(all.map(L.day)).size, 60); assert.ok(all.every(t => new Date(t).getHours() === 20));
+});
+test('nível B2 e última escolha de nível ao juntar', () => {
+  const s = { ...run(L.newState(), [1]), ai: 'claude' }, b2 = L.setLevel(s, LESSONS, 'B2', 500);
+  assert.deepEqual([b2.next, b2.leveled], [59, 500]);
+  assert.match(L.buildPrompt(LESSONS[59], 10, []), /B1 moving to B2/);
+  assert.deepEqual([L.setLevel(b2, LESSONS, 'B1').next, L.setLevel(b2, LESSONS, 'A2').next], [25, 2]);
+  const ahead = run(s, [2, 3]);
+  for (const m of [L.merge(ahead, { ...b2, changed: 9 }), L.merge({ ...b2, changed: 9 }, ahead)]) assert.deepEqual([m.next, Object.keys(m.done).length], [59, 3]);
+});
+test('dados novos passam pela cópia e lixo é descartado', () => {
+  const s = L.addVoice(L.finishLesson(L.newState(), { n: 1, now: T(1), source: 'x', mistakes: L.parseMistakes(REPLY) }), { feel: 1, now: T(1) });
+  const back = L.readBackup(JSON.stringify(s));
+  assert.deepEqual([back.mistakes, back.voice], [s.mistakes, s.voice]);
+  const bad = L.readBackup(JSON.stringify({ ...s, mistakes: [null, { id: 1 }, { id: 'a', wrong: 'x', right: 'y', box: 99, due: 'z' }], voice: [{ date: 'x', feel: 1 }, { date: '2026-12-01', feel: 'map' }, null], leveled: 'x' }));
+  assert.deepEqual([bad.mistakes.length, bad.mistakes[0].box, bad.voice, bad.leveled], [1, 5, [], 0]);
+  assert.deepEqual(L.readBackup(JSON.stringify({ ...s, mistakes: undefined, voice: undefined })).mistakes, []); // cópia da versão anterior
 });

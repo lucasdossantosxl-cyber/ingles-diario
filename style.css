@@ -159,3 +159,5 @@ pre{white-space:pre-wrap;font:500 15px/1.5 Figtree,sans-serif;background:var(--c
  dialog{margin:auto;border-radius:32px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* 0.7 */
+.fix b{margin:2px 0}.fix s{text-decoration-color:var(--coral);text-decoration-thickness:2px}

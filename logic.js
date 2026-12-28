@@ -8,7 +8,8 @@ export const newState = () => ({
   v: 2, from: 'A2', ai: null, time: '20:00', next: 1, minutes: 10, toward: 0, cap: FIRST_CAP,
   askCap: false, hold: false, done: {}, quick: [], phrases: [], log: [], session: null,
   course: COURSE, plusTime: '12:30', away: null,
-  changed: 0, paced: 0, gone: [], // paced: quando a pessoa mudou os minutos pela última vez
+  mistakes: [], voice: [], // erros da conversa e fala do mês
+  changed: 0, paced: 0, leveled: 0, gone: [], // paced e leveled: quando a pessoa mudou os minutos e o nível
 });
 
 export function day(ms) { // dia no fuso do aparelho, não em UTC
@@ -20,7 +21,7 @@ export function addDays(iso, n) {
   return day(new Date(y, m - 1, d + n, 12).getTime());
 }
 
-// Depois da última lição, repete só o nível B1, mais difícil. Nunca volta para o A2.
+// Depois da última lição, repete a partir do B1, mais difícil. Nunca volta para o A2.
 export function lessonAt(list, n) {
   const b1 = list.findIndex(l => l.level === 'B1'), size = list.length - b1, over = n - 1 - list.length;
   return over < 0 ? { ...list[n - 1], n, round: 1 } : { ...list[b1 + over % size], n, round: 2 + Math.floor(over / size) };
@@ -28,12 +29,13 @@ export function lessonAt(list, n) {
 export const lastLesson = s => s.log.findLast(x => x.n)?.n ?? s.next - 1; // com troca de nível, não é sempre a anterior
 const open = (done, n) => { while (done[n]) n++; return n; };
 export const skipLesson = s => ({ ...s, session: null, next: open(s.done, s.next + 1) });
-export function setLevel(s, list, level) {
-  const b1 = list.findIndex(l => l.level === 'B1') + 1, next = open(s.done, level === 'B1' ? b1 : 1);
-  if (level === 'B1' ? s.next >= b1 : s.next < b1 || next >= b1) return s;
-  return { ...s, session: null, next, from: s.log.length ? s.from : level };
+export function setLevel(s, list, level, now = s.leveled) {
+  const at = n => lessonAt(list, n).level, next = open(s.done, list.findIndex(l => l.level === level) + 1);
+  if (at(s.next) === level || at(next) !== level) return s; // já está nele, ou já terminou
+  return { ...s, session: null, next, leveled: now, from: s.log.length ? s.from : level === 'A2' ? 'A2' : 'B1' };
 }
 export const doneOn = (s, date) => Object.values(s.done).some(d => d.date === date);
+export const studied = (s, date) => doneOn(s, date) || s.quick.includes(date);
 
 // ---------- Relógio: usa a hora real, então não congela em segundo plano ----------
 export function clock(session, now) {
@@ -53,7 +55,7 @@ export function steps(lesson, minutes) {
     const list = [
       { t: 'Cole o texto no chat e envie', m: 1 },
       { t: 'Abra a voz nessa mesma conversa e fale', m: minutes - 2 },
-      { t: 'Diga “finish” para receber suas frases', m: 1 },
+      { t: 'Diga “finish” para receber suas frases e erros', m: 1 },
     ];
     return list;
   }
@@ -81,16 +83,16 @@ export function buildPrompt(lesson, minutes, phrases) {
   if (minutes >= 35) rounds.push('Round 4: ask for my opinion about the situation, with follow-up questions.');
   rounds.push('Last round: repeat the situation a little faster.');
   return [
-    `You are my English speaking partner. I am a Brazilian IT professional, level ${lesson.level === 'B1' ? 'A2 moving to B1' : 'A2'}.`,
+    `You are my English speaking partner. I am a Brazilian IT professional, level ${{ A2: 'A2', B1: 'A2 moving to B1', B2: 'B1 moving to B2' }[lesson.level]}.`,
     `Situation: ${lesson.situation}`,
     ...(lesson.round > 1 ? ['I already practised this situation. Use new details and make it more difficult.'] : []),
     `Language focus: ${lesson.focus.en}. Example: “${lesson.focus.good}” Give me chances to use it, and correct it first.`,
     `We will talk by voice for about ${minutes} minutes.`,
     'Rules:',
-    lesson.level === 'B1' ? '- Speak clearly and naturally, with contractions like “I’m” and “don’t”. Use common words.' : '- Speak slowly, in short sentences. Use simple words.',
+    lesson.level !== 'A2' ? '- Speak clearly and naturally, with contractions like “I’m” and “don’t”. Use common words.' : '- Speak slowly, in short sentences. Use simple words.',
     '- Ask one question at a time and wait for my answer.',
     '- After each answer, correct only my most important mistake. If there is no mistake, just continue.',
-    lesson.level === 'B1' ? '- Say the better sentence and go back to the conversation. Ask me to repeat it only if I make the same mistake again.' : '- Say the better sentence and ask me to repeat it.',
+    lesson.level !== 'A2' ? '- Say the better sentence and go back to the conversation. Ask me to repeat it only if I make the same mistake again.' : '- Say the better sentence and ask me to repeat it.',
     '- If I speak Portuguese, teach me how to say it in English.',
     '- Do not ask for real names or real company information.',
     ...rounds.map(r => '- ' + r),
@@ -98,6 +100,10 @@ export function buildPrompt(lesson, minutes, phrases) {
     'Do not finish before I say “finish”. When I say “finish”, stop and write 3 useful phrases from our conversation, in correct and natural English. Use one line for each language, exactly like this:',
     'PT: (frase em português)',
     'EN: (phrase in English)',
+    'After the phrases, write my 1 to 3 most important mistakes. Use only mistakes I really made. If there were none, skip this part. Use one line for each part, exactly like this:',
+    'ERRADO: (what I said)',
+    'CERTO: (the correct sentence in English)',
+    'DICA: (motivo curto em português)',
     'Start now with your first question.',
   ].join('\n');
 }
@@ -111,20 +117,38 @@ const tidy = (s, last) => {
   return s.replace(/\s+/g, ' ').replace(/\s*(?:[|/;,–—-]|\bpipe\b|\bbarra\b)\s*$/iu, '')
     .replace(/^[\s"“”'|-]+|[\s"“”|]+$/gu, '').trim();
 };
-export function parsePhrases(text) {
-  text = text.slice(-20000); // as frases ficam no fim; texto gigante não trava a tela
-  const marks = [...text.matchAll(LABEL)].map(m => ({ lang: m[1] ? 'pt' : 'en', from: m.index, to: m.index + m[0].length }));
-  const parts = marks.map((m, i) => {
+const ERROR = /(?<![\p{L}])(?:(errado|wrong)|(certo|right|correct)|(dica|tip))\s*[*_]*\s*:\s*[*_]*/giu;
+const errorMarks = text => [...text.matchAll(ERROR)]
+  .filter(m => /^\p{Lu}{3}/u.test(m[0]) || /(^|\n)[\s*_\d.)•-]*$/.test(text.slice(Math.max(0, m.index - 20), m.index))) // “está certo: vamos” não é rótulo
+  .map(m => ({ lang: m[1] ? 'wrong' : m[2] ? 'right' : 'tip', from: m.index, to: m.index + m[0].length }));
+const real = x => /\p{L}/u.test(x) && !/^\(.*\)$/.test(x);
+function cutParts(text) { // pedaços na ordem em que aparecem: frases (pt, en) e erros (wrong, right, tip)
+  const marks = [...[...text.matchAll(LABEL)].map(m => ({ lang: m[1] ? 'pt' : 'en', from: m.index, to: m.index + m[0].length })), ...errorMarks(text)].sort((a, b) => a.from - b.from);
+  const phrase = m => m && ['pt', 'en'].includes(m.lang);
+  return marks.map((m, i) => {
     const raw = text.slice(m.to, marks[i + 1]?.from ?? text.length);
-    return { lang: m.lang, text: tidy(raw, i === marks.length - 1) };
+    const line = phrase(m) ? raw : raw.split('\n').map(x => x.trim()).filter(Boolean)[0] ?? '';
+    return { lang: m.lang, text: tidy(line, phrase(m) && !phrase(marks[i + 1])) };
   });
+}
+export function parseMistakes(text) {
+  const parts = cutParts(text.slice(-20000)), out = [], seen = new Set();
+  parts.forEach((p, i) => {
+    const r = parts[i + 1], t = parts[i + 2];
+    if (p.lang !== 'wrong' || r?.lang !== 'right' || !real(p.text) || !real(r.text) || seen.has(r.text.toLowerCase()) || compareText(p.text, r.text).ok) return;
+    seen.add(r.text.toLowerCase());
+    out.push({ wrong: p.text, right: r.text, tip: t?.lang === 'tip' && real(t.text) ? t.text : '' });
+  });
+  return out.slice(0, 5);
+}
+export function parsePhrases(text) {
+  const parts = cutParts(text.slice(-20000)); // as frases ficam no fim; texto gigante não trava a tela
   const out = [], seen = new Set();
   for (let i = 0; i + 1 < parts.length; i++) {
     const [a, b] = [parts[i], parts[i + 1]];
-    if (a.lang === b.lang) continue;
+    if (!(a.lang === 'pt' && b.lang === 'en') && !(a.lang === 'en' && b.lang === 'pt')) continue;
     i++;
     const p = a.lang === 'pt' ? { pt: a.text, en: b.text } : { pt: b.text, en: a.text };
-    const real = x => /\p{L}/u.test(x) && !/^\(.*\)$/.test(x);
     if (!real(p.pt) || !real(p.en) || seen.has(p.en.toLowerCase())) continue;
     seen.add(p.en.toLowerCase());
     out.push(p);
@@ -146,6 +170,13 @@ function addPhrases(list, fresh, source, today, stamp) {
     .map((p, i) => ({ id: `${stamp}-${i}`, pt: p.pt.trim(), en: p.en.trim(), source, box: 1, due: addDays(today, 1), uses: 0 }));
   return [...list, ...add];
 }
+// Erros da conversa viram exercício. Errar de novo a mesma coisa faz o exercício recomeçar.
+function addMistakes(list, fresh, source, today, stamp) {
+  const key = m => m.right.trim().toLowerCase(), again = new Set(fresh.map(key)), have = new Set(list.map(key));
+  const add = fresh.filter(m => !have.has(key(m))).map((m, i) => ({ id: `e${stamp}-${i}`, wrong: m.wrong.trim(), right: m.right.trim(), tip: m.tip.trim(), source, box: 1, due: today, uses: 0 }));
+  return [...list.map(m => again.has(key(m)) ? { ...m, box: 1, due: today } : m), ...add];
+}
+export const dueMistakes = (s, today, max = 3) => s.mistakes.filter(m => m.due <= today).sort((a, b) => a.box - b.box || a.due.localeCompare(b.due)).slice(0, max);
 // Acertar antes da hora conta como uso, mas não adianta a caixa: senão tudo viraria "dominada" em um dia.
 const applyRatings = (list, ratings, today) => list.map(p => !Object.hasOwn(ratings, p.id) ? p
   : ratings[p.id] && p.due > today ? { ...p, uses: p.uses + 1 } : rate(p, ratings[p.id], today));
@@ -158,12 +189,13 @@ function addLog(s, type, now, real, planned, n) {
 const spent = (from, now) => Math.round((now - from) / 60000);
 
 // ---------- Feito ----------
-export function finishLesson(s, { n, now, source, phrases = [], used = {} }) {
+export function finishLesson(s, { n, now, source, phrases = [], mistakes = [], used = {} }) {
   if (n !== s.next || s.done[n]) return s; // um registro por lição: tocar duas vezes não conta duas
   const today = day(now), counts = !doneOn(s, today);
   const planned = s.session?.minutes ?? s.minutes, real = s.session ? Math.max(1, spent(s.session.startedAt, now)) : planned;
   const r = { ...s, next: open(s.done, n + 1), session: null, done: { ...s.done, [n]: { date: today, planned, real } }, log: addLog(s, n % 2 ? 'aula' : 'conversa', now, real, planned, n) };
   r.phrases = addPhrases(applyRatings(s.phrases, used, today), phrases, source, today, now);
+  r.mistakes = addMistakes(s.mistakes, mistakes, source, today, now);
   if (!counts) return r;
   r.toward = s.toward + 1;
   if (r.toward < GOAL) return r;
@@ -201,6 +233,7 @@ export function addStudy(s, { src, min, now }) {
 // O que foi apagado fica anotado, senão voltaria do outro aparelho.
 const bury = (s, id) => [...new Set([...s.gone, id])].slice(-3000);
 export const dropStudy = (s, id) => ({ ...s, gone: bury(s, id), log: s.log.filter(x => x.id !== id || x.type !== 'complemento') });
+export const dropMistake = (s, id) => ({ ...s, gone: bury(s, id), mistakes: s.mistakes.filter(x => x.id !== id) });
 export const dropPhrase = (s, id) => ({ ...s, gone: bury(s, id), phrases: s.phrases.filter(x => x.id !== id) });
 // Voltou de um link: sugere o tempo que passou, se for um tempo possível.
 export function awayMinutes(s, now) {
@@ -211,7 +244,17 @@ export function httpsLink(x) { // nunca aceita javascript: nem http
   try { const u = new URL(String(x).trim()); return u.protocol === 'https:' && u.href.length <= 500 ? u.href : null; } catch { return null; }
 }
 
-// ---------- Treino: três frases para ouvir e escrever, três erros comuns para reconhecer ----------
+// ---------- Fala do mês: a pessoa grava fora do app e anota como foi, para comparar ----------
+export const FEEL = ['Travei muito', 'Travei um pouco', 'Falei sem travar'];
+export const VOICE_EVERY = 30, VOICE_AFTER = 5; // dias entre gravações; lições antes da primeira
+export function addVoice(s, { feel, now }) {
+  if (!FEEL[feel]) return s;
+  const date = day(now), id = `fala-${date}`; // uma por dia: gravar de novo troca a anotação
+  return { ...s, voice: [...s.voice.filter(x => x.id !== id), { id, date, feel }] };
+}
+export const voiceDue = (s, today) => Object.keys(s.done).length >= VOICE_AFTER && !s.voice.some(x => x.date > addDays(today, -VOICE_EVERY));
+
+// ---------- Treino: três frases para ouvir e escrever, três erros para reconhecer (primeiro os seus) ----------
 export function training(s, list, now) {
   let seed = now % 2147483647 || 1;
   const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647;
@@ -220,7 +263,9 @@ export function training(s, list, now) {
   const pool = [...new Set([here, ...mix(seen), ...all.slice(all.indexOf(here)), ...all])];
   const mine = mix(s.phrases.filter(p => p.en.length <= 90)).sort((a, b) => a.box - b.box).map(p => ({ en: p.en, pt: p.pt }));
   const hear = [...mine, ...pool.map(f => ({ en: f.good, pt: '' }))].slice(0, 3);
-  return [...hear.map(p => ({ kind: 'ouvir', ...p })), ...pool.slice(0, 3).map(f => ({ kind: 'escolha', en: f.right, name: f.name, tip: f.tip, opts: mix([f.right, f.wrong]) }))];
+  const own = dueMistakes(s, day(now)).map(m => ({ kind: 'escolha', id: m.id, en: m.right, name: 'um erro seu', tip: m.tip, opts: mix([m.right, m.wrong]) }));
+  const common = pool.map(f => ({ kind: 'escolha', en: f.right, name: f.name, tip: f.tip, opts: mix([f.right, f.wrong]) }));
+  return [...hear.map(p => ({ kind: 'ouvir', ...p })), ...[...own, ...common].slice(0, 3)];
 }
 const words = x => x.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
 // “I'm” e “I am” são a mesma resposta: a contração vira duas partes. ’s e ’d têm dois sentidos, então aceitam os dois.
@@ -242,12 +287,12 @@ export function compareText(typed, right) { // quais palavras da frase certa apa
   for (let i = 0, j = 0; i < a.length && j < b.length;) if (same(a[i], b[j])) { hit.add(j); i++; j++; } else if (t[i + 1][j] >= t[i][j + 1]) i++; else j++;
   return { ok: a.length === b.length && hit.size === b.length, words: shown.map((w, k) => ({ w, hit: parts.every((p, j) => p[1] !== k || hit.has(j)) })) };
 }
-export const finishTraining = (s, { now, startedAt }) => ({ ...s, session: null, log: addLog(s, 'treino', now, spent(startedAt, now), 10) });
+export const finishTraining = (s, { now, startedAt, ratings = {} }) => ({ ...s, session: null, mistakes: applyRatings(s.mistakes, ratings, day(now)), log: addLog(s, 'treino', now, spent(startedAt, now), 10) });
 // Conversa extra: guarda frases e tempo, sem mexer na lição do dia.
-export function finishTalk(s, { now, title, phrases = [], used = {} }) {
+export function finishTalk(s, { now, title, phrases = [], mistakes = [], used = {} }) {
   if (s.session?.type !== 'papo') return s;
   const today = day(now);
-  return { ...s, session: null, log: addLog(s, 'papo', now, spent(s.session.startedAt, now), s.session.minutes),
+  return { ...s, session: null, mistakes: addMistakes(s.mistakes, mistakes, `Conversa extra: ${title}`, today, now), log: addLog(s, 'papo', now, spent(s.session.startedAt, now), s.session.minutes),
     phrases: addPhrases(applyRatings(s.phrases, used, today), phrases, `Conversa extra: ${title}`, today, now) };
 }
 export const challengeRound = (session, now) => { const m = (now - session.startedAt) / 60000; return m < 4 ? 0 : m < 7 ? 1 : 2; };
@@ -284,6 +329,12 @@ export function nextAt(now, time) {
   if (d <= now) d.setDate(d.getDate() + 1);
   return d.getTime();
 }
+// Um aviso por dia. O de hoje sai da lista quando a tarefa já foi feita.
+export function reminderTimes(s, now, count = 60) {
+  const [h, m] = s.time.split(':').map(Number), first = new Date(nextAt(now, s.time));
+  if (day(first.getTime()) === day(now) && studied(s, day(now))) first.setDate(first.getDate() + 1);
+  return Array.from({ length: count }, (_, i) => new Date(first.getFullYear(), first.getMonth(), first.getDate() + i, h, m).getTime());
+}
 const stampAt = (at, minutes) => {
   const d = new Date(at);
   const f = x => day(x).replaceAll('-', '') + 'T' + String(x.getHours()).padStart(2, '0') + String(x.getMinutes()).padStart(2, '0') + '00';
@@ -314,12 +365,17 @@ export function merge(a, b) {
   // Minutos: vale a última escolha feita de propósito. Sem escolha nova, vale o tempo de quem fez mais lições.
   const { minutes, cap, hold, askCap, paced } = other.paced > base.paced ? other : base;
   const gone = [...new Set([...a.gone, ...b.gone])].sort().slice(-3000), dead = new Set(gone);
-  const phrases = new Map();
-  for (const p of [...newer.phrases, ...older.phrases]) { if (dead.has(p.id)) continue; const k = p.en.toLowerCase(), q = phrases.get(k); if (!q || p.uses > q.uses) phrases.set(k, { ...p, id: q?.id ?? p.id }); }
+  const cards = (what, side) => { // frases e erros: um de cada, com o que tem mais uso
+    const all = new Map();
+    for (const p of [...newer[what], ...older[what]]) { if (dead.has(p.id)) continue; const k = p[side].toLowerCase(), q = all.get(k); if (!q || p.uses > q.uses) all.set(k, { ...p, id: q?.id ?? p.id }); }
+    return [...all.values()];
+  };
+  const voice = new Map([...older.voice, ...newer.voice].map(x => [x.id, x]));
+  const { next, from, leveled } = other.leveled > base.leveled ? other : base; // nível: a última escolha
   const log = new Map([...other.log, ...base.log].filter(x => !dead.has(x.id)).map(x => [x.id, x]));
   const done = { ...other.done, ...base.done };
-  return { ...base, minutes, cap, hold, askCap, paced, gone, changed: Math.max(a.changed, b.changed), course: newer.course, plusTime: newer.plusTime, away: null, ai: newer.ai ?? older.ai, time: newer.time, done, next: open(done, base.next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
-    phrases: [...phrases.values()], log: [...log.values()].sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)), session: null };
+  return { ...base, minutes, cap, hold, askCap, paced, gone, changed: Math.max(a.changed, b.changed), course: newer.course, plusTime: newer.plusTime, away: null, ai: newer.ai ?? older.ai, time: newer.time, from, leveled, done, next: open(done, next), quick: [...new Set([...a.quick, ...b.quick])].sort(),
+    phrases: cards('phrases', 'en'), mistakes: cards('mistakes', 'right'), voice: [...voice.values()].sort((x, y) => x.date < y.date ? -1 : 1), log: [...log.values()].sort((x, y) => x.at - y.at || (x.id < y.id ? -1 : 1)), session: null };
 }
 const TYPES = ['aula', 'conversa', 'cinco', 'revisao', 'desafio', 'treino', 'papo', 'complemento'];
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -338,7 +394,11 @@ export function readBackup(text) {
     .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
   const phrases = d.phrases.slice(-5000).map((p, i) => { let id = cut(p.id); if (ids.has(id)) id += '-' + i; ids.add(id);
     return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999) }; });
-  return { v: 2, changed: Number.isFinite(d.changed) && d.changed > 0 ? d.changed : 0, paced: Number.isFinite(d.paced) && d.paced > 0 ? d.paced : 0, gone: Array.isArray(d.gone) ? d.gone.filter(x => typeof x === 'string').slice(-3000).map(cut) : [],
+  const list = x => Array.isArray(x) ? x : [], stamp = x => Number.isFinite(x) && x > 0 ? x : 0;
+  const mistakes = list(d.mistakes).filter(m => ['id', 'wrong', 'right'].every(k => typeof m?.[k] === 'string' && m[k])).slice(-1000).map((m, i) => { let id = cut(m.id); if (ids.has(id)) id += '-' + i; ids.add(id);
+    return { id, wrong: cut(m.wrong), right: cut(m.right), tip: typeof m.tip === 'string' ? cut(m.tip) : '', source: typeof m.source === 'string' ? cut(m.source) : '', box: int(m.box, 1, 5), due: isDay(m.due) ? m.due : '2000-01-01', uses: int(m.uses, 0, 99999) }; });
+  const voice = [...new Map(list(d.voice).filter(x => isDay(x?.date) && Number.isInteger(x.feel) && FEEL[x.feel]).map(x => [x.date, { id: `fala-${x.date}`, date: x.date, feel: x.feel }])).values()].slice(-600);
+  return { v: 2, changed: stamp(d.changed), paced: stamp(d.paced), leveled: stamp(d.leveled), mistakes, voice, gone: Array.isArray(d.gone) ? d.gone.filter(x => typeof x === 'string').slice(-3000).map(cut) : [],
     next: int(d.next, 1, 99999), minutes: d.minutes, toward: int(d.toward, 0, GOAL - 1), done, log, phrases, quick: d.quick.filter(isDay), session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,
     course: httpsLink(d.course) ?? COURSE, plusTime: TIME.test(d.plusTime) ? d.plusTime : '12:30', away: null,
     time: TIME.test(d.time) ? d.time : '20:00', hold: d.hold === true, askCap: d.askCap === true };

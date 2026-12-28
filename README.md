@@ -10,9 +10,10 @@ Uma tarefa de inglês por dia, alternando aula e conversa por voz com IA. Feito 
 - **No iPhone:** por enquanto, use o site. O projeto do app já compila, mas ainda não está na App Store.
 
 ## O que tem
-- 40 lições do A2 ao B1, cada uma com um foco de gramática.
+- 92 lições do A2 ao B2, cada uma com um foco de gramática.
 - Conversa por voz no ChatGPT, Gemini ou Claude, com o prompt pronto.
-- Treino de escuta e gramática, revisão das suas frases e 12 conversas extras.
+- Treino de escuta e gramática com os erros das suas conversas, revisão das suas frases e 16 conversas extras.
+- Fala do mês: você grava 1 minuto no seu gravador e compara com o mês anterior.
 - Tempo que sobe aos poucos: 5 minutos a mais a cada 7 lições feitas.
 - Funciona sem conta e sem internet. As aulas, a conversa com a IA e o login precisam de internet.
 
@@ -21,18 +22,19 @@ Os dados ficam no aparelho. Quem entra com Google também guarda uma cópia no F
 ## Para quem vai mexer no código
 - Rodar no computador: `npm start` e abrir http://localhost:4173. Esse endereço só funciona no computador onde o comando está rodando.
 - Testar as regras: `npm test`. Testar no navegador: `npm run e2e` (usa um Chrome separado; aceita um endereço, para testar o site publicado).
-- `lessons.js` tem as lições, `logic.js` as regras, `store.js` o armazenamento, `cloud.js` a conta e `app.js` as telas.
+- `lessons.js` tem as lições, `logic.js` as regras, `store.js` o armazenamento, `cloud.js` a conta, `screens.js` as telas, `sheets.js` as janelas, `ui.js` os pedaços e `app.js` as ações.
+- Publicar: cada envio para a `main` roda os testes no GitHub (**Actions > Site**) e só depois publica. Em **Settings > Pages**, a origem precisa ser **GitHub Actions**.
 
 ## App para Android e iPhone
 
-O site e o app usam o mesmo código. O site sai da raiz da `main`, sem build. O app sai de `www/`, feito por `npm run build:web`, e o Capacitor o coloca dentro de um projeto Android e um iOS.
+O site e o app usam o mesmo código. O site sai da `main`, sem build: `scripts/pack-site.mjs` só separa os arquivos dele. O app sai de `www/`, feito por `npm run build:web`, e o Capacitor o coloca dentro de um projeto Android e um iOS.
 
 | O que muda | Site | App |
 |---|---|---|
 | Firebase (`sdk.js`) | baixado do Google | dentro do app, abre sem internet |
 | Login (`platform.js`) | janela do navegador | conta Google do celular |
 | Voz | Web Speech | voz do sistema, en-US, 0,9 |
-| Lembrete | Google Agenda | notificação do celular |
+| Lembrete | Google Agenda | notificação do celular, que não toca se você já estudou |
 | Cópia de segurança | baixa um arquivo | abre o compartilhar |
 | Service worker | sim | não |
 

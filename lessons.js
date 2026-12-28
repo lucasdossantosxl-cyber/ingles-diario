@@ -48,6 +48,61 @@ const PAIRS = [
     'Explicar um erro e como reproduzir', 'I found a bug in an imaginary app. Ask me what happened, the steps to see it again, and what I expected.', 'You speak a little faster. When I do not understand, I must ask you to explain.'),
   ...pair('listening/b1/work-life-balance', 'Work–life balance', 'Trabalho e vida pessoal',
     'Dar sua opinião e defender', 'Ask me if people should answer work messages at night. Ask for reasons and examples.', 'You have the opposite opinion. Challenge my reasons politely.'),
+  // Mais B1. Lições novas entram sempre no fim, porque o progresso é guardado pelo número.
+  ...pair('speaking/b1/keeping-conversation-going', 'Keeping a conversation going', 'Manter a conversa viva',
+    'Puxar assunto com um colega novo', 'You are a new colleague from another country. We talk before a call. I ask you questions and react to your answers.', 'You give very short answers. I must find new questions.'),
+  ...pair('speaking/b1/meeting-face-face', 'Meeting face-to-face', 'Conhecer alguém pessoalmente',
+    'Encontrar um colega que você só via online', 'We have worked together online for months. Today we meet in person for the first time at the office.', 'It is your first visit to my city. Ask me what you should see and eat.'),
+  ...pair('listening/b1/student-discussion', 'A student discussion', 'Dois estudantes comparam',
+    'Comparar duas ferramentas', 'We must choose between two imaginary tools. Ask me to compare the price, the speed and how easy they are.', 'You like the tool I like less. Ask me to prove that mine is better.'),
+  ...pair('listening/b1/weather-forecast', 'A weather forecast', 'A previsão do tempo',
+    'Falar do que pode dar errado', 'We will change an imaginary system on Friday. Ask me what might go wrong and what we will do.', 'It is Friday morning and someone in the team is ill. Ask me about the new risks.'),
+  ...pair('listening/b1/introduction-lecture', 'An introduction to a lecture', 'O começo de uma palestra',
+    'Abrir uma apresentação', 'I start a short presentation about a tool I use. You are in the audience. Ask me what it is for and what I will explain.', 'You are lost after my introduction. Ask me to explain the topic in another way.'),
+  ...pair('listening/b1/arriving-late-class', 'Arriving late to class', 'Chegar atrasado na aula',
+    'Entrar atrasado em uma reunião', 'I join your meeting ten minutes late. You tell me what I missed and I ask questions.', 'You already gave me a task while I was not there. I must ask what I need to do.'),
+  ...pair('listening/b1/chemist', 'At the chemist', 'Na farmácia',
+    'Pedir ajuda na farmácia em uma viagem', 'You work at a chemist. I am travelling and I have a headache and a sore throat. Ask me questions and help me.', 'I do not understand how often to take it. I must check the instructions with you.'),
+  ...pair('listening/b1/chatting-about-series', 'Chatting about a series', 'Conversar sobre uma série',
+    'Recomendar uma série', 'You want something new to watch. Ask me about a series I like: the story, the people and why it is good.', 'You watched the first episode and did not like it. I must convince you to try again.'),
+  ...pair('listening/b1/meeting-old-friend', 'Meeting an old friend', 'Reencontrar um velho amigo',
+    'Reencontrar um ex-colega', 'We worked together years ago and meet by chance. Ask me what changed in my life and my work.', 'You remember a funny day at our old job. Ask me what I remember about it.'),
+
+  // Nível B2
+  ...pair('speaking/b2/giving-advice', 'Giving advice', 'Dar conselhos',
+    'Aconselhar um colega sobrecarregado', 'You are my colleague. You have too much work and you sleep badly. Tell me about it and ask what I would do.', 'You already tried my first advice and it did not work.'),
+  ...pair('speaking/b2/dealing-problem', 'Dealing with a problem', 'Lidar com um problema',
+    'Levar um problema para a liderança', 'You are my manager. Important files were deleted in an imaginary system. Ask me what happened, what was done and what comes next.', 'You think it was my fault. I must stay calm and explain the facts.'),
+  ...pair('speaking/b2/discussing-advantages-disadvantages', 'Discussing advantages and disadvantages', 'Vantagens e desvantagens',
+    'Discutir o trabalho remoto', 'We discuss if a team should work from home every day. Ask me for advantages and disadvantages.', 'You bring a disadvantage I did not mention. I must answer it.'),
+  ...pair('speaking/b2/persuading-someone-do-something', 'Persuading someone to do something', 'Convencer alguém',
+    'Convencer o time a testar algo novo', 'I want our team to write more automatic tests. You think it takes too much time. I try to persuade you.', 'You agree to try for only one week. We must decide how to measure the result.'),
+  ...pair('speaking/b2/challenging-someones-ideas', "Challenging someone's ideas", 'Questionar uma ideia',
+    'Questionar uma ideia sem atacar', 'You want to replace an old system in one weekend. I ask polite questions about the weak points.', 'You get a little defensive. I must show that I want to help.'),
+  ...pair('listening/b2/getting-advice', 'Getting advice', 'Receber conselhos',
+    'Pedir conselho de carreira', 'You are an experienced IT professional. I ask for advice about my next career step. Ask me what I want and what stops me.', 'You suggest something that scares me. I must explain why.'),
+  ...pair('listening/b2/business-interview', 'A business interview', 'Uma entrevista de negócios',
+    'Uma entrevista mais difícil', 'You interview me for a senior IT job at an imaginary company. Ask how long I have been doing things and ask for details.', 'You do not believe one of my answers is complete. Ask two hard follow-up questions.'),
+  ...pair('listening/b2/design-presentation', 'A design presentation', 'Apresentar um projeto',
+    'Apresentar uma solução técnica', 'I present an imaginary technical solution. Ask what problem it solves, how it works and why I chose it.', 'You have half the budget. Ask me what I would change.'),
+  ...pair('listening/b2/digital-detox-podcast', 'A digital detox podcast', 'Um podcast sobre ficar longe das telas',
+    'Falar do seu tempo de tela', 'You host a podcast about habits. Interview me about my screen time and what I would like to change.', 'You challenge me to spend one day without my phone. I must say how I would do it.'),
+  ...pair('listening/b2/lecture-about-experiment', 'A lecture about an experiment', 'Uma aula sobre um experimento',
+    'Contar um teste e o resultado', 'I tell you about a test I did at work or at home: what I expected, what had happened before and the result.', 'You think the result has another explanation. Discuss it with me.'),
+  ...pair('listening/b2/talk-about-motivation', 'A talk about motivation', 'Uma palestra sobre motivação',
+    'Dizer o que te motiva', 'We talk about motivation at work. Ask me what makes me work well and what makes me lose energy.', 'You are a manager with a tired team. Ask me for three ideas.'),
+  ...pair('listening/b2/business-news', 'Business news', 'Notícias de negócios',
+    'Resumir números para o time', 'I tell you the monthly numbers of an imaginary support team: tickets, time and costs. Ask what went up, what went down and why.', 'One number looks wrong to you. Ask me to check and explain it.'),
+  ...pair('listening/b2/creating-study-group', 'Creating a study group', 'Montar um grupo de estudos',
+    'Combinar as regras de um grupo', 'We want to start an English study group. Discuss the time, the place and the rules with me.', 'Two people never do the homework. We must decide what to do.'),
+  ...pair('listening/b2/film-reviews', 'Film reviews', 'Críticas de filmes',
+    'Fazer uma crítica', 'Ask me to review a film, a game or an app: what works, what does not, and who should try it.', 'You loved the thing I criticised. Defend it and ask me to answer.'),
+  ...pair('listening/b2/joining-gym', 'Joining a gym', 'Entrar na academia',
+    'Negociar um contrato', 'You sell gym plans. I ask about prices, rules and how to cancel. I want a better deal.', 'There is an extra cost that you did not mention. I ask about it.'),
+  ...pair('listening/b2/office-party-planning', 'Office party planning', 'Planejar a festa da empresa',
+    'Organizar um evento com um fornecedor', 'You are an event planner. We plan a party for an imaginary team: the place, the food, the music and the budget.', 'The place is not available any more. We need a new plan today.'),
+  ...pair('listening/b2/talking-about-rumours', 'Talking about rumours', 'Conversar sobre boatos',
+    'Lidar com um boato', 'You heard an imaginary rumour that our team will change. You tell me what people said and I ask how you know.', 'You want to tell everyone. I must convince you to wait and check first.'),
 ];
 
 // Um foco de língua por par. [nome, nome em inglês, explicação, exemplo, erro comum, correção]
@@ -72,11 +127,43 @@ const FOCUS = [
   ['Sugerir', 'suggest + -ing', 'Depois de suggest, o verbo leva -ing, sem “to”.', 'I suggest starting with the tests.', 'I suggest to start with the tests.', 'I suggest starting with the tests.'],
   ['O que estava acontecendo', 'past continuous and past simple', 'Was ou were + -ing para a ação em andamento. Passado simples para o que interrompeu.', 'The app closed while I was saving the file.', 'The app closed when I saving the file.', 'The app closed when I was saving the file.'],
   ['Comparar', 'comparatives', 'Palavra curta ganha -er. Palavra longa usa more.', 'It’s easier to rest on weekends.', 'It’s more easy to rest on weekends.', 'It’s easier to rest on weekends.'],
+  // Mais B1
+  ['Você já fez isso?', 'have you ever + past participle', 'Para perguntar de experiências da vida, sem dizer quando: have you ever + particípio.', 'Have you ever worked abroad?', 'Did you ever been to Spain?', 'Have you ever been to Spain?'],
+  ['Esperar com vontade', 'look forward to + -ing', 'Em look forward to, o verbo depois leva -ing.', 'I look forward to working with you.', 'I look forward to meet you.', 'I look forward to meeting you.'],
+  ['Tão quanto', 'as + adjective + as', 'Para dizer que duas coisas são iguais: as antes e as depois. Than é só para diferença.', 'This tool is as good as that one.', 'It’s as fast than the old one.', 'It’s as fast as the old one.'],
+  ['Pode ser que aconteça', 'might and may for possibility', 'Might e may mostram dúvida. O verbo vem sem “to”.', 'It might rain on Friday.', 'The update might to fail.', 'The update might fail.'],
+  ['Para que serve', 'used for + -ing', 'Depois de used for, o verbo leva -ing.', 'It’s used for sending messages.', 'It’s used for test the app.', 'It’s used for testing the app.'],
+  ['Já aconteceu', 'present perfect with already and yet', 'Already: já aconteceu. Yet: ainda não, no fim da frase. Use have ou has.', 'The meeting has already started.', 'I didn’t finished yet.', 'I haven’t finished yet.'],
+  ['Aconselhar com should', 'should for advice', 'Depois de should, o verbo vem sem “to”.', 'You should rest today.', 'You should to drink more water.', 'You should drink more water.'],
+  ['Who ou which', 'relative clauses with who and which', 'Who é para pessoas. Which é para coisas.', 'It’s about a man who loses his memory.', 'She’s the woman which fixed it.', 'She’s the woman who fixed it.'],
+  ['O que era costume', 'used to for past habits', 'Used to é o que você fazia e não faz mais. O verbo depois fica na forma normal.', 'I used to live near the office.', 'I used to worked in support.', 'I used to work in support.'],
+
+  // B2
+  ['Se eu fosse você', 'if I were you', 'Conselho com if I were you, seguido de I’d ou I would, não de I will.', 'If I were you, I’d talk to your manager.', 'If I were you, I will ask for help.', 'If I were you, I’d ask for help.'],
+  ['Voz passiva', 'passive voice in the past', 'Quando importa o que aconteceu, não quem fez: was ou were + particípio.', 'The server was restarted last night.', 'The files were delete by mistake.', 'The files were deleted by mistake.'],
+  ['Apesar de', 'although and despite', 'Although vem antes de uma frase com verbo. Despite vem antes de um nome ou de -ing.', 'Despite the cost, we chose it.', 'Despite it is cheap, it’s slow.', 'Although it’s cheap, it’s slow.'],
+  ['Condição imaginária', 'second conditional', 'Para imaginar algo que não é real agora: if + passado, e would na outra parte.', 'If we had more tests, we’d find bugs earlier.', 'If we would have time, we would test it.', 'If we had time, we would test it.'],
+  ['E se acontecesse', 'what if + past simple', 'What if com o passado levanta uma hipótese com cuidado.', 'What if the service went down?', 'What if the users wouldn’t like it?', 'What if the users didn’t like it?'],
+  ['Quem me dera', 'wish + past simple', 'Para desejar algo diferente agora: I wish + passado.', 'I wish I had more time.', 'I wish I have more experience.', 'I wish I had more experience.'],
+  ['Venho fazendo', 'present perfect continuous', 'Começou antes e continua: have been + -ing. Com since, não use o presente.', 'I’ve been learning English for a year.', 'I’m studying English since January.', 'I’ve been studying English since January.'],
+  ['Para que', 'so that for purpose', 'Para explicar o objetivo com outra pessoa ou coisa: so that + frase completa.', 'We added a cache so that pages load faster.', 'I wrote a guide for the team can use it.', 'I wrote a guide so that the team can use it.'],
+  ['Parar de fazer', 'stop and avoid + -ing', 'Stop + -ing é parar de fazer. Stop to é parar para fazer outra coisa.', 'I avoid checking messages at night.', 'I stopped to use my phone in bed, and I sleep better.', 'I stopped using my phone in bed, and I sleep better.'],
+  ['O passado do passado', 'past perfect', 'Para o que aconteceu antes de outro momento do passado: had + particípio.', 'The backup had finished before the server failed.', 'When I arrived, the meeting has already finished.', 'When I arrived, the meeting had already finished.'],
+  ['Make e let', 'make and let + verb', 'Make: fazer alguém sentir ou agir. Let: deixar. O verbo depois vem sem “to”.', 'My manager lets me choose my tasks.', 'It makes me to feel proud.', 'It makes me feel proud.'],
+  ['Subir e cair', 'increase and fall with by', 'O tamanho da mudança vem com by, não com in.', 'Sales fell by ten percent.', 'The price increased in five percent.', 'The price increased by five percent.'],
+  ['Prefiro', 'would rather', 'Depois de would rather, o verbo vem sem “to”.', 'I’d rather meet online.', 'I’d rather to study in the morning.', 'I’d rather study in the morning.'],
+  ['So ou such', 'so and such', 'So vem antes de adjetivo sozinho. Such a vem quando há um nome junto.', 'The story was so good.', 'It was a so long film.', 'It was such a long film.'],
+  ['Não precisa ou não pode', 'don’t have to and mustn’t', 'Don’t have to: não é obrigatório. Mustn’t: é proibido.', 'You don’t have to sign today.', 'It’s optional, so you mustn’t pay.', 'It’s optional, so you don’t have to pay.'],
+  ['Mandar fazer', 'have something done', 'Quando outra pessoa faz para você: have + coisa + particípio.', 'We’re having the room decorated.', 'I had fixed my laptop by a technician.', 'I had my laptop fixed by a technician.'],
+  ['Contar o que disseram', 'say and tell in reported speech', 'Tell leva a pessoa logo depois: told me. Say não leva.', 'She said that she was leaving.', 'He said me that he was tired.', 'He told me that he was tired.'],
 ].map(([name, en, tip, good, wrong, right]) => ({ name, en, tip, good, wrong, right }));
 export const LESSONS = PAIRS.map((l, i) => ({ ...l, focus: FOCUS[i >> 1] }));
 
 // Fala de 4, 3 e 2 minutos sobre o mesmo assunto, para ganhar velocidade.
 export const CHALLENGE = { type: 'desafio', title: 'Fale do mesmo assunto três vezes' };
+
+// Sempre o mesmo assunto, para dar para comparar uma gravação com a outra.
+export const VOICE_TOPIC = { en: 'Talk about your job, your week and your plans.', pt: 'Fale do seu trabalho, da sua semana e dos seus planos.' };
 
 // Usadas na tarefa de 5 minutos enquanto ainda não há frases salvas.
 export const STARTER = [
@@ -99,4 +186,8 @@ export const TALKS = [
   ['B1', 'Prazo impossível', 'You want a new feature in two days. I explain why it is difficult and offer another plan.', 'You do not like my first plan.'],
   ['B1', 'O que aprendemos com o erro', 'We talk after a problem in a system. You ask what happened, why, and how we can avoid it.', 'You disagree with my explanation.'],
   ['B1', 'Mostrar uma ideia', 'I present an idea to improve our work. You ask about the benefits, the cost and the risks.', 'You have a cheaper idea and I defend mine.'],
+  ['B2', 'Pedir aumento', 'You are my manager. I ask for a raise and explain my results. Ask for facts and examples.', 'You cannot give more money now. I must ask for something else.'],
+  ['B2', 'Dar um retorno difícil', 'You are a colleague who often misses deadlines. I give you honest and polite feedback.', 'You explain a personal reason. I must show empathy and still agree on a plan.'],
+  ['B2', 'Escolher uma tecnologia', 'We discuss two technical options for an imaginary system. Ask about cost, risk and how easy it is to maintain.', 'New facts make my first option worse. I must change my mind or defend it.'],
+  ['B2', 'Cliente muito irritado', 'You are an angry customer of an imaginary company. This is the third time you call about the same problem.', 'You want to cancel. I must try to keep you.'],
 ].map(([level, title, situation, twist]) => ({ type: 'conversa', level, title, situation, twist, extra: true }));

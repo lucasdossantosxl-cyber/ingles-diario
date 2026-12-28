@@ -27,19 +27,29 @@ export async function file(name, type, data) {
   await Share.share({ files: [uri] }).catch(() => {});
 }
 
-const KEY = 'ingles-aviso', ID = 1;
+const KEY = 'ingles-aviso', DAILY = Array.from({ length: 60 }, (_, i) => ({ id: i + 1 })), LATER = 99;
+// Sem hora exata: pode atrasar alguns minutos, mas não pede permissão especial de alarme.
+const notice = (id, at, body) => ({ id, title: 'Inglês de hoje', body, isExactNotification: false, schedule: { at: new Date(at), allowWhileIdle: true } });
+const allowed = async ask => (await (ask ? LocalNotifications.requestPermissions() : LocalNotifications.checkPermissions())).display === 'granted';
+let line = Promise.resolve(); // um pedido por vez: dois juntos poderiam misturar as listas
 export const reminding = () => localStorage.getItem(KEY) === '1';
-export async function remind(on, time) { // devolve se o aviso ficou ligado
-  if (on && (await LocalNotifications.requestPermissions()).display !== 'granted') on = false;
-  await LocalNotifications.cancel({ notifications: [{ id: ID }] }).catch(() => {});
-  if (on) {
-    const [hour, minute] = time.split(':').map(Number);
-    // Sem hora exata: pode atrasar alguns minutos, mas não pede permissão especial de alarme.
-    await LocalNotifications.schedule({ notifications: [{ id: ID, title: 'Inglês de hoje', body: 'Sua tarefa de inglês de hoje', isExactNotification: false, schedule: { on: { hour, minute }, allowWhileIdle: true } }] });
-  }
-  localStorage.setItem(KEY, on ? '1' : '0');
-  return on;
+export function remind(on, times, ask = true) { // times: um aviso por dia. Devolve se ficou ligado
+  const job = line.then(async () => {
+    if (on && !await allowed(ask)) on = false;
+    await LocalNotifications.cancel({ notifications: DAILY }).catch(() => {});
+    if (on) await LocalNotifications.schedule({ notifications: times.slice(0, DAILY.length).map((at, i) => notice(i + 1, at, 'Sua tarefa de inglês de hoje')) });
+    localStorage.setItem(KEY, on ? '1' : '0');
+    return on;
+  });
+  line = job.catch(() => {});
+  return job;
 }
+export async function later(at) { // “Estudar mais tarde”: um aviso só
+  if (!await allowed(true)) return false;
+  await LocalNotifications.schedule({ notifications: [notice(LATER, at, 'Chegou a hora que você escolheu')] });
+  return true;
+}
+export const dropLater = () => { LocalNotifications.cancel({ notifications: [{ id: LATER }] }).catch(() => {}); };
 export function start(back) {
   App.addListener('backButton', () => { if (!back()) App.minimizeApp(); });
   SystemBars.setStyle({ style: SystemBarsStyle.Default }).catch(() => {});
