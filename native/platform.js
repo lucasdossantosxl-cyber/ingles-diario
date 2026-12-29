@@ -10,6 +10,13 @@ import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 export const NATIVE = Capacitor.isNativePlatform();
 export const link = 'https://lucasdossantosxl-cyber.github.io/ingles-diario/';
 export const speak = async (text, rate) => { await TextToSpeech.stop().catch(() => {}); await TextToSpeech.speak({ text, lang: 'en-US', rate }); };
+export const hush = () => { TextToSpeech.stop().catch(() => {}); };
+// Última versão publicada no GitHub. Só no Android, porque o APK de teste não se atualiza sozinho.
+export async function newest() {
+  if (Capacitor.getPlatform() !== 'android') return null;
+  const r = await fetch('https://api.github.com/repos/lucasdossantosxl-cyber/ingles-diario/releases/latest');
+  return r.ok ? (await r.json()).tag_name : null;
+}
 
 // O Google abre a janela do próprio celular e devolve um token; o Firebase do app entra com ele.
 export async function google({ auth, a }) {

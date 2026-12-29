@@ -183,14 +183,15 @@ function addPhrases(list, fresh, source, today, stamp) {
 }
 // Erros da conversa viram exercício. Errar de novo a mesma coisa faz o exercício recomeçar.
 function addMistakes(list, fresh, source, today, stamp) {
-  const key = m => m.right.trim().toLowerCase(), again = new Set(fresh.map(key)), have = new Set(list.map(key));
+  const key = m => m.right.trim().toLowerCase(), back = new Set(fresh.map(key)), have = new Set(list.map(key));
   const add = fresh.filter(m => !have.has(key(m))).map((m, i) => ({ id: `e${stamp}-${i}`, wrong: m.wrong.trim(), right: m.right.trim(), tip: m.tip.trim(), source, box: 1, due: today, uses: 0 }));
-  return [...list.map(m => again.has(key(m)) ? { ...m, box: 1, due: today } : m), ...add];
+  return [...list.map(m => back.has(key(m)) ? again({ ...m, box: 1, due: today }) : m), ...add];
 }
 export const dueMistakes = (s, today, max = 3) => s.mistakes.filter(m => m.due <= today).sort((a, b) => a.box - b.box || a.due.localeCompare(b.due)).slice(0, max);
 // Acertar antes da hora conta como uso, mas não adianta a caixa: senão tudo viraria "dominada" em um dia.
+const again = m => ({ ...m, times: (m.times ?? 1) + 1 }); // quantas vezes o mesmo erro apareceu
 const applyRatings = (list, ratings, today) => list.map(p => !Object.hasOwn(ratings, p.id) ? p
-  : ratings[p.id] && p.due > today ? { ...p, uses: p.uses + 1 } : rate(p, ratings[p.id], today));
+  : !ratings[p.id] ? again(rate(p, false, today)) : ratings[p.id] && p.due > today ? { ...p, uses: p.uses + 1 } : rate(p, ratings[p.id], today));
 
 const gradeAll = (list, ratings, today) => list.map(p => {
   if (!Object.hasOwn(ratings, p.id)) return p;
@@ -262,11 +263,14 @@ export function reviewCards(s, today) { // só os do dia; sem nenhum, adianta al
   const due = duePhrases(s, today, SESSION);
   return due.length ? due : [...s.phrases].sort((a, b) => a.box - b.box).slice(0, 8);
 }
-export const finishReview = (s, { now, startedAt, ratings }) =>
-  ({ ...s, session: null, phrases: gradeAll(s.phrases, ratings, day(now)), log: addLog(s, 'revisao', now, spent(startedAt, now), 10) });
+const tag = (log, more) => log.map((x, i) => i === log.length - 1 ? { ...x, ...more } : x); // completa a última linha
+export function finishReview(s, { now, startedAt, ratings }) {
+  const all = Object.values(ratings), hit = all.filter(r => r === true || r > 1).length;
+  return { ...s, session: null, phrases: gradeAll(s.phrases, ratings, day(now)), log: tag(addLog(s, 'revisao', now, spent(startedAt, now), 10), { hit, of: all.length }) };
+}
 // História (eco) e jogo: contam o tempo e podem guardar frases. Não mudam a lição nem as 7 bolinhas.
 export const finishPractice = (s, { type, now, startedAt, phrases = [], source = '', h }) =>
-  ({ ...s, session: null, phrases: addPhrases(s.phrases, phrases, source, day(now), now), log: addLog(s, type, now, spent(startedAt, now), 10).map((x, i, l) => i === l.length - 1 && Number.isInteger(h) ? { ...x, h } : x) });
+  ({ ...s, session: null, phrases: addPhrases(s.phrases, phrases, source, day(now), now), log: tag(addLog(s, type, now, spent(startedAt, now), 10), Number.isInteger(h) ? { h } : {}) });
 // Histórias liberadas até a lição de agora. Vem primeiro a menos feita e, no empate, a mais perto da lição.
 const openStories = (s, stories) => stories.map((x, h) => ({ ...x, h })).filter(x => x.from <= s.next);
 const told = (s, h) => s.log.filter(x => x.type === 'eco' && x.h === h).length;
@@ -391,6 +395,24 @@ export function progress(s, today) {
     lessons: Object.keys(s.done).length, mastered: s.phrases.filter(p => p.box >= 5).length,
     months: span >= 7 && pace > 0 && left > 0 ? Math.max(1, Math.round(left / pace / 30.4)) : null };
 }
+// Os últimos 7 dias, comparados com os 7 anteriores. Só mostra; não cobra dia perdido.
+export function weekSummary(s, today) {
+  const from = addDays(today, -6), before = addDays(today, -13), sum = l => l.reduce((a, x) => a + x.min, 0);
+  const now = s.log.filter(x => x.date >= from && x.date <= today), cards = now.filter(x => x.of);
+  return {
+    days: Array.from({ length: 7 }, (_, i) => { const date = addDays(from, i); return { date, min: sum(now.filter(x => x.date === date)) }; }),
+    min: sum(now), last: sum(s.log.filter(x => x.date >= before && x.date < from)), lessons: now.filter(x => x.n).length,
+    hit: cards.reduce((a, x) => a + x.hit, 0), of: cards.reduce((a, x) => a + x.of, 0),
+    repeated: s.mistakes.filter(m => m.times > 1).sort((a, b) => b.times - a.times).slice(0, 3),
+  };
+}
+const numbers = v => /^v?\d+(\.\d+){1,2}$/.test(v ?? '') ? v.replace('v', '').split('.').map(Number) : null;
+export function newer(a, b) { // a versão a é mais nova que b? Texto estranho nunca é
+  const x = numbers(a), y = numbers(b);
+  if (!x || !y) return false;
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
 // Quem começa em 30 já mostrou que quer ir rápido: o teto passa a ser 45.
 // `now` marca uma mudança feita de propósito. Na primeira abertura não vem, para não passar por cima da nuvem.
 export const setMinutes = (s, m, now = s.paced) => ({ ...s, minutes: m, askCap: false, cap: m >= FIRST_CAP ? MAX_CAP : s.cap, paced: now });
@@ -448,7 +470,7 @@ export function merge(a, b) {
   const gone = [...new Set([...a.gone, ...b.gone])].sort().slice(-3000), dead = new Set(gone);
   const cards = (what, side) => { // frases e erros: um de cada, com a revisão mais nova
     const all = new Map();
-    for (const p of [...newer[what], ...older[what]]) { if (dead.has(p.id)) continue; const k = p[side].toLowerCase(), q = all.get(k); if (!q || (p.last ?? '') > (q.last ?? '') || (p.last ?? '') === (q.last ?? '') && p.uses > q.uses) all.set(k, { ...p, id: q?.id ?? p.id }); }
+    for (const p of [...newer[what], ...older[what]]) { if (dead.has(p.id)) continue; const k = p[side].toLowerCase(), q = all.get(k); if (!q || (p.last ?? '') > (q.last ?? '') || (p.last ?? '') === (q.last ?? '') && p.uses > q.uses) all.set(k, { ...p, id: q?.id ?? p.id }); const times = Math.max(p.times ?? 1, q?.times ?? 1); if (times > 1) all.get(k).times = times; }
     return [...all.values()];
   };
   const voice = new Map([...older.voice, ...newer.voice].map(x => [x.id, x]));
@@ -472,12 +494,12 @@ export function readBackup(text) {
   const done = Object.fromEntries(Object.entries(d.done).filter(([n, x]) => /^[1-9]\d{0,4}$/.test(n) && isDay(x?.date))
     .map(([n, x]) => [n, { date: x.date, planned: int(x.planned, 5, MAX_CAP), real: x.real == null ? null : int(x.real, 1, 1440) }]));
   const ids = new Set(), log = d.log.filter(x => isDay(x.date) && Number.isFinite(x.at)).slice(-20000)
-    .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(x.type === 'eco' && Number.isInteger(x.h) && x.h >= 0 ? { h: int(x.h, 0, 9999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
+    .map(x => ({ id: cut(x.id), type: TYPES.includes(x.type) ? x.type : 'aula', at: x.at, date: x.date, min: Math.min(1440, Math.max(1, Math.round(x.min))), ...(Number.isInteger(x.n) && x.n > 0 ? { n: int(x.n, 1, 99999) } : {}), ...(x.type === 'eco' && Number.isInteger(x.h) && x.h >= 0 ? { h: int(x.h, 0, 9999) } : {}), ...(x.type === 'revisao' && Number.isInteger(x.hit) && Number.isInteger(x.of) && x.hit >= 0 && x.of >= x.hit ? { hit: int(x.hit, 0, 9999), of: int(x.of, 0, 9999) } : {}), ...(Object.hasOwn(SOURCES, x.src ?? '') ? { src: x.src } : {}) }));
   const phrases = d.phrases.slice(-5000).map((p, i) => { let id = cut(p.id); if (ids.has(id)) id += '-' + i; ids.add(id);
     return { id, pt: cut(p.pt), en: cut(p.en), source: cut(p.source), box: int(p.box, 1, 5), due: isDay(p.due) ? p.due : '2000-01-01', uses: int(p.uses, 0, 99999), ...(p.s >= .001 && p.s <= 36500 && p.d >= 1 && p.d <= 10 && Number.isFinite(p.s + p.d) && isDay(p.last) ? { s: p.s, d: p.d, last: p.last } : {}) }; });
   const list = x => Array.isArray(x) ? x : [], stamp = x => Number.isFinite(x) && x > 0 ? x : 0;
   const mistakes = list(d.mistakes).filter(m => ['id', 'wrong', 'right'].every(k => typeof m?.[k] === 'string' && m[k])).slice(-1000).map((m, i) => { let id = cut(m.id); if (ids.has(id)) id += '-' + i; ids.add(id);
-    return { id, wrong: cut(m.wrong), right: cut(m.right), tip: typeof m.tip === 'string' ? cut(m.tip) : '', source: typeof m.source === 'string' ? cut(m.source) : '', box: int(m.box, 1, 5), due: isDay(m.due) ? m.due : '2000-01-01', uses: int(m.uses, 0, 99999) }; });
+    return { id, wrong: cut(m.wrong), right: cut(m.right), tip: typeof m.tip === 'string' ? cut(m.tip) : '', source: typeof m.source === 'string' ? cut(m.source) : '', box: int(m.box, 1, 5), due: isDay(m.due) ? m.due : '2000-01-01', uses: int(m.uses, 0, 99999), ...(Number.isInteger(m.times) && m.times > 1 ? { times: int(m.times, 1, 9999) } : {}) }; });
   const voice = [...new Map(list(d.voice).filter(x => isDay(x?.date) && Number.isInteger(x.feel) && FEEL[x.feel]).map(x => [x.date, { id: `fala-${x.date}`, date: x.date, feel: x.feel }])).values()].slice(-600);
   return { v: 2, changed: stamp(d.changed), paced: stamp(d.paced), leveled: stamp(d.leveled), mistakes, voice, gone: Array.isArray(d.gone) ? d.gone.filter(x => typeof x === 'string').slice(-3000).map(cut) : [],
     next: int(d.next, 1, 99999), minutes: d.minutes, toward: int(d.toward, 0, GOAL - 1), done, log, phrases, quick: d.quick.filter(isDay), session: null, ai: AIS.includes(d.ai) ? d.ai : null, from: d.from === 'B1' ? 'B1' : 'A2', cap: d.cap === MAX_CAP ? MAX_CAP : FIRST_CAP,

@@ -4,7 +4,7 @@
 
 Uma tarefa de inglês por dia, alternando aula e conversa por voz com IA. Feito para quem trabalha em TI e quer sair do A2.
 
-Versão atual: **0.8.0**. O número aparece no fim de **Ajustes**.
+Versão atual: **0.9.0**. O número aparece no fim de **Ajustes**.
 
 ## Usar
 - **No navegador:** https://lucasdossantosxl-cyber.github.io/ingles-diario/
@@ -17,13 +17,16 @@ Versão atual: **0.8.0**. O número aparece no fim de **Ajustes**.
 3. Toque em **Feito**. Se quiser mais, faça o treino, que usa os seus erros.
 4. Revise os **Flashcards** do dia. Dá para criar os seus, colar uma lista ou trazer texto do Anki. Cada um volta perto do dia em que você iria esquecer.
 5. Em **Mais treinos** há uma história curta para ouvir, repetir e contar, um jogo de palavras e conversas com a sua própria situação.
-6. Uma vez por mês, grave a **Fala do mês** e compare com a anterior.
+   Nas histórias dá para gravar a sua voz e comparar. O áudio não sai do aparelho e some no fim.
+6. Em **Minha evolução** fica o resumo da semana, com os erros que mais se repetem.
+7. Uma vez por mês, grave a **Fala do mês** e compare com a anterior.
 
 ## Atualizar sem perder o progresso
 - **No site:** não precisa fazer nada. A versão nova baixa sozinha e vale na próxima vez que você abrir.
-- **No Android:** instale o APK novo **por cima** do antigo. Não desinstale antes: desinstalar apaga o que está só no aparelho.
+- **No Android:** o app avisa na tela inicial quando sai versão nova. Instale o APK **por cima** do antigo. Não desinstale antes: desinstalar apaga o que está só no aparelho.
 - **Site e app guardam o progresso separado.** Para juntar os dois, ou trocar de celular, use **Ajustes > Salvar cópia** em um e **Trazer cópia** no outro. Quem tem a conta liberada também pode entrar com Google nos dois, e o progresso se junta sozinho.
 - **Limpar os dados do navegador apaga o progresso do site.** Salve uma cópia de vez em quando.
+- **Onde está salvo?** A tela inicial mostra “Salvo na nuvem” ou “Só neste aparelho”. Tocar nesse texto abre a conta.
 
 ## O que tem
 - 92 lições do A2 ao B2, cada uma com um foco de gramática.
@@ -55,7 +58,7 @@ O site e o app usam o mesmo código. O site sai da `main`, sem build: `scripts/p
 | Cópia de segurança | baixa um arquivo | abre o compartilhar |
 | Service worker | sim | não |
 
-As versões do app ficam em `native/`. O build troca os dois arquivos, então o site nunca carrega código do app. O app não pede microfone, porque a conversa por voz acontece no app da IA. Os links abrem fora dele: se o ChatGPT, o Gemini ou o Claude estiver instalado, o celular pode abrir direto nele.
+As versões do app ficam em `native/`. O build troca os dois arquivos, então o site nunca carrega código do app. O app só pede o microfone para gravar a voz nas histórias (`voice.js`); a conversa por voz acontece no app da IA. Os links abrem fora dele: se o ChatGPT, o Gemini ou o Claude estiver instalado, o celular pode abrir direto nele.
 
 ### Caminho mais fácil no Android: APK do GitHub
 1. Em [**Actions > App**](https://github.com/lucasdossantosxl-cyber/ingles-diario/actions/workflows/app.yml), abra a última execução e baixe `ingles-de-hoje-apk`.

@@ -2,6 +2,8 @@
 import * as L from './logic.js';
 import { ICON } from './art.js';
 
+export const VERSION = '0.9';
+export const APK = 'https://github.com/lucasdossantosxl-cyber/ingles-diario/releases/latest/download/ingles-de-hoje.apk';
 export const AI = {
   chatgpt: ['ChatGPT', 'https://chatgpt.com/'],
   gemini: ['Gemini', 'https://gemini.google.com/app'],
@@ -31,6 +33,10 @@ export const chips = (list, on, act, key) => `<div class="opts" role="group">${l
 
 export const aiPick = on => Object.entries(AI).map(([k, [n]]) =>
   `<button data-do="ai" data-k="${k}" aria-pressed="${on === k}">${n}<span class="dot"></span></button>`).join('');
+
+// Título da tela com o aviso de onde o progresso está salvo. Tocar abre Ajustes, onde fica a conta.
+export const title = (name, saved) => `<button class="who" data-do="settings"><strong>${name}</strong><small id="saved">${esc(saved)}</small></button>`;
+export const updateBar = v => v ? `<section class="update"><p><b>Versão ${esc(v.replace('v', ''))} disponível</b><span>Instale por cima desta.</span></p><a class="ghost" href="${APK}" target="_blank" rel="noopener">Baixar</a><button class="ico" data-do="noupdate" aria-label="Agora não">${ICON.close}</button></section>` : '';
 
 export const icons = (S, due) => `<div class="icons">
   <button class="ico" data-do="progress" aria-label="Minha evolução">${ICON.chart}</button>

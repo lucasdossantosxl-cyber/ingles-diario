@@ -16,7 +16,7 @@ App pessoal para estudar inglês todo dia. Dono: trabalha em TI, nível A2, quer
 - Lição nova entra sempre no fim da lista: o progresso é guardado pelo número. Arquivo novo do site entra em `FILES` no `sw.js`.
 - O site no GitHub Pages sai da `main` pelo workflow `site.yml`, sem build, e só se os testes passarem. O app nativo sai de `www/`, gerado por `npm run build:web`.
 - Diferenças entre site e app ficam só em `platform.js` e `sdk.js` (site) e nas versões em `native/` (app).
-- A cada versão: mudar `package.json`, o `CACHE` em `sw.js` e o texto em Ajustes (`sheets.js`). O teste confere.
+- A cada versão: mudar `package.json`, o `CACHE` em `sw.js` e `VERSION` em `ui.js`. O teste confere.
 - Dados que entram (cópia, nuvem, texto colado) passam por `readBackup` ou `parsePhrases`, e todo texto vai à tela com `esc`.
 - Antes de entregar: `npm test`, `npm run e2e` e, se mexer no app, `npm run build:web`.
 

@@ -2,7 +2,7 @@
 import * as L from './logic.js';
 import { LESSONS, TALKS, VOICE_TOPIC } from './lessons.js';
 import { ICON } from './art.js';
-import { AI, LEVELS, LISTEN, PACE, TIMES, aiPick, chips, deletable, esc, head, hm, shortDay } from './ui.js';
+import { AI, APK, LEVELS, VERSION, LISTEN, PACE, TIMES, aiPick, chips, deletable, esc, head, hm, shortDay } from './ui.js';
 
 const level = S => L.lessonAt(LESSONS, S.next).level;
 const outside = 'target="_blank" rel="noopener"';
@@ -59,15 +59,26 @@ export function plus({ S, today, src, min, url }) {
     <div class="block"><label for="course">Link do seu curso</label><input type="url" id="course" inputmode="url" value="${esc(S.course)}"><button class="ghost" data-do="course">Salvar link</button></div>`;
 }
 
+const DAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+function weekBlock(S, today) {
+  const w = L.weekSummary(S, today), top = Math.max(30, ...w.days.map(d => d.min)), did = w.days.filter(d => d.min).length;
+  const name = d => DAYS[new Date(d.date + 'T12:00').getDay()];
+  return `<div class="block"><label>Sua semana <small>Últimos 7 dias.</small></label>
+    <div class="days" role="img" aria-label="Estudou em ${did} de 7 dias">${w.days.map(d => `<div><i style="height:${d.min ? Math.max(12, Math.round(d.min / top * 64)) : 4}px" class="${d.min ? 'on' : ''}"></i><span>${name(d)}</span></div>`).join('')}</div>
+    <p><b>${did} ${did === 1 ? 'dia' : 'dias'}, ${hm(w.min)}</b>${w.lessons ? ` e ${w.lessons} ${w.lessons === 1 ? 'lição' : 'lições'}` : ''}.${w.last ? ` Na semana anterior foram ${hm(w.last)}.` : ''}</p>
+    ${w.of ? `<p>Nos flashcards, você lembrou <b>${w.hit} de ${w.of}</b>.</p>` : ''}
+    ${w.repeated.length ? `<label>Erros que mais se repetem</label>${w.repeated.map(m => `<div class="phrase fix"><div><s lang="en">${esc(m.wrong)}</s><b lang="en">${esc(m.right)}</b><span>${m.times} vezes</span></div></div>`).join('')}<button class="ghost" data-do="extra" data-v="treino">Treinar esses erros</button>` : ''}</div>`;
+}
+
 export function progress({ S, today }) {
   const p = L.progress(S, today), hours = L.goalHours(S), pct = Math.min(100, p.total / (hours * 60) * 100), last = S.voice.at(-1);
   const forecast = p.total >= hours * 60 ? 'Você passou das horas médias. Faça um teste de nível para confirmar.'
     : p.months ? `No ritmo das últimas duas semanas, faltam cerca de ${p.months} ${p.months === 1 ? 'mês' : 'meses'}.` : 'A previsão aparece depois de uma semana de uso.';
   return head('Minha evolução') + `<div class="stats"><div class="wide"><b>${hm(p.total)}</b><span>de estudo${p.plus ? `, ${hm(p.plus)} fora das lições` : ' no app'}</span></div>
       <div><b>${p.lessons}</b><span>lições</span></div><div><b>${S.phrases.length}</b><span>frases, ${p.mastered} dominadas</span></div></div>
+    ${weekBlock(S, today)}
     <div class="block"><label>Caminho do ${S.from === 'B1' ? 'B1 ao B2' : 'A2 ao B1'}</label><div class="road"><i style="width:${Math.max(2, pct)}%"></i></div>
       <p class="note">${forecast} É uma estimativa: em média são ${hours} horas de estudo, contando também os outros estudos que você somar aqui.</p></div>
-    <p class="note">Últimos 7 dias: ${hm(p.week)}${p.plusWeek ? `, sendo ${hm(p.plusWeek)} em outros estudos` : ''}.</p>
     <div class="block"><label>Sua fala</label><p class="note">${last ? `Última gravação em ${shortDay(last.date)}: ${L.FEEL[last.feel].toLowerCase()}.` : 'Horas não mostram se você fala melhor. Uma gravação por mês mostra.'}</p>
       <button class="ghost" data-do="voice">${last ? 'Ver ou gravar de novo' : 'Gravar a fala do mês'}</button></div>
     <button class="ghost" data-do="plus">Somar outros estudos</button>`;
@@ -96,7 +107,7 @@ export const newcard = () => head('Criar cartões') + `<div class="block"><div><
     <div class="block"><label for="cmany">Ou cole vários <small>Um por linha: inglês = português.</small></label><textarea id="cmany" placeholder="I’m on it. = Pode deixar comigo."></textarea>
       <button class="ghost" data-do="addmany">Guardar todos</button><p class="note">Também aceita o texto exportado do Anki. Entram ${L.NEW_A_DAY} cartões novos por dia, para não pesar.</p></div>`;
 
-export const settings = ({ S, accountBox, reminderBox, install, iPhoneWeb, link }) => head('Ajustes') + accountBox + reminderBox
+export const settings = ({ S, accountBox, reminderBox, install, iPhoneWeb, link, update }) => head('Ajustes') + accountBox + reminderBox
   + `<div class="block"><label>IA para conversar</label><div class="pick">${aiPick(S.ai)}</div></div>
     <div class="block"><label>Nível das lições</label>${chips(LEVELS, level(S), 'level', 'min')}</div>
     <div class="block"><label>Minutos por dia</label>${chips([...PACE, [45, 'Máximo']], S.minutes, 'pace', 'min')}</div>
@@ -104,4 +115,5 @@ export const settings = ({ S, accountBox, reminderBox, install, iPhoneWeb, link 
     <div class="block"><label>Cópia de segurança <small>Um arquivo seu, para guardar ou levar sem conta.</small></label>
       <div class="two"><button class="ghost" data-do="export">Salvar cópia</button><button class="ghost" data-do="import">Trazer cópia</button></div></div>
     ${install ? '<button class="cta" data-do="install">Instalar como app</button>' : iPhoneWeb ? '<p class="note">No iPhone, continue usando pelo navegador por enquanto. O ícone na tela inicial guarda um progresso separado, a menos que você entre na conta.</p>' : ''}
-    <p class="note">Versão 0.8 · <a href="${link}privacidade.html" ${outside}>Privacidade</a></p>`;
+    ${update ? `<a class="cta" href="${APK}" ${outside}>Baixar a versão ${esc(update.replace('v', ''))}</a>` : ''}
+    <p class="note">Versão ${VERSION} · <a href="${link}privacidade.html" ${outside}>Privacidade</a></p>`;

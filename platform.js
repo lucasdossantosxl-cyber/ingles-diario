@@ -12,6 +12,8 @@ export async function google({ auth, a }) {
   return (await auth.signInWithPopup(a, p)).user;
 }
 export const forget = async () => {};
+export const hush = () => window.speechSynthesis?.cancel();
+export const newest = async () => null; // o site se atualiza sozinho
 export async function file(name, type, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

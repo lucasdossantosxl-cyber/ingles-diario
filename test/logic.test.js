@@ -195,7 +195,7 @@ test('última lição feita acompanha a troca de nível', () => {
 test('versão do cache acompanha a do app', async () => {
   const { readFileSync } = await import('node:fs'), f = n => readFileSync(new URL('../' + n, import.meta.url), 'utf8');
   const v = JSON.parse(f('package.json')).version.replace(/\.0$/, '');
-  assert.ok(f('sw.js').includes(`'ingles-${v}'`) && f('sheets.js').includes(`Versão ${v} `));
+  assert.ok(f('sw.js').includes(`'ingles-${v}'`) && f('ui.js').includes(`VERSION = '${v}'`));
 });
 test('cópia adulterada: descarta o que não conhece e não quebra', () => {
   const p = { id: 'a', pt: 'x'.repeat(9999), en: 'Hi', source: '', box: 999, due: 'zzz', uses: '<b>' };
@@ -454,4 +454,24 @@ test('história nova vem antes do treino, e só no dia em que é nova', () => {
 test('situação própria: volta depois de fechar, e texto estranho não entra', () => {
   const base = { ...L.newState(), ai: 'claude' }, open = own => L.readSaved(JSON.stringify({ ...base, session: { type: 'papo', i: 0, own, startedAt: T(1), minutes: 10, ids: [], phase: 'during' } })).session.own;
   assert.deepEqual([open('explicar um atraso'), open('x'.repeat(201)), open({}), open('')], ['explicar um atraso', undefined, undefined, undefined]);
+});
+
+// ---------- 0.9: semana e versão nova ----------
+test('semana: soma 7 dias, compara com a anterior e conta cartões e erros repetidos', () => {
+  let s = { ...L.newState(), ai: 'claude', phrases: [card('a'), card('b'), card('c')] };
+  s = L.addStudy(s, { src: 'outro', min: 40, now: T(1) }); s = L.addStudy(s, { src: 'curso', min: 30, now: T(5) });
+  s = L.finishReview(s, { now: T(8), startedAt: T(8) - 300000, ratings: { a: 3, b: 1, c: true } });
+  const m = { wrong: 'He go', right: 'He goes', tip: '' };
+  s = L.finishLesson(s, { n: 1, now: T(9), source: 'x', mistakes: [m] }); s = L.finishLesson(s, { n: 2, now: T(10), source: 'x', mistakes: [m] });
+  s = L.finishTraining(s, { now: T(10), startedAt: T(10) - 60000, ratings: { [s.mistakes[0].id]: false } });
+  const w = L.weekSummary(s, '2026-12-11');
+  assert.deepEqual([w.days.length, w.days.filter(d => d.min).length, w.hit, w.of, w.lessons, w.repeated[0].times, w.last], [7, 4, 2, 3, 2, 3, 40]);
+  assert.equal(w.min, w.days.reduce((a, d) => a + d.min, 0));
+  const back = L.readBackup(JSON.stringify(s)); assert.deepEqual(L.weekSummary(back, '2026-12-11'), w);
+  assert.equal(L.merge(back, { ...back, mistakes: [{ ...back.mistakes[0], times: 7 }] }).mistakes[0].times, 7);
+  const odd = L.readBackup(JSON.stringify({ ...s, log: s.log.map(x => ({ ...x, hit: 9, of: 2 })), mistakes: [{ ...s.mistakes[0], times: '<b>' }] }));
+  assert.deepEqual([L.weekSummary(odd, '2026-12-11').of, odd.mistakes[0].times], [0, undefined]);
+});
+test('versão nova: só avisa quando é mesmo maior', () => {
+  assert.deepEqual([['v0.9.1', '0.9'], ['v0.10.0', '0.9'], ['v1.0', '0.9.9'], ['v0.9.0', '0.9'], ['v0.8.9', '0.9'], ['<b>', '0.9'], [undefined, '0.9'], ['v9.9.9.9', '0.9']].map(x => L.newer(...x)), [true, true, true, false, false, false, false, false]);
 });

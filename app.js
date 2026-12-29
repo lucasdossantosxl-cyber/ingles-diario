@@ -7,7 +7,8 @@ import * as cloud from './cloud.js';
 import * as device from './platform.js';
 import * as screens from './screens.js';
 import * as sheets from './sheets.js';
-import { esc, foundCards, head, hm, kind, mmss } from './ui.js';
+import * as voice from './voice.js';
+import { VERSION, esc, foundCards, head, hm, kind, mmss } from './ui.js';
 
 const $ = q => document.querySelector(q),
   app = $('#app'),
@@ -50,9 +51,25 @@ function save(next) {
 let syncing,
   again,
   timer,
+  waiting = false, // há mudança esperando para subir
+  failed = false,
+  lost = false, // a sessão acabou: precisa entrar de novo
   cloudNote = '';
+const savedText = () => {
+  if (!cloud.linked()) return 'Só neste aparelho';
+  if (lost) return 'Entre de novo na conta';
+  if (syncing || waiting) return 'Salvando…';
+  if (failed) return navigator.onLine === false ? 'Sem internet, salvo aqui' : 'Não salvou na nuvem';
+  return cloudNote ? 'Salvo na nuvem' : 'Conectando…';
+};
+const showSaved = () => {
+  const e = $('#saved');
+  if (e) e.textContent = savedText();
+};
 const soon = (ms = 1500) => {
   if (cloud.linked()) {
+    waiting = true;
+    showSaved();
     clearTimeout(timer);
     timer = setTimeout(sync, ms);
   }
@@ -87,12 +104,26 @@ function adopt(next) {
 } // veio de outro aparelho ou de uma cópia
 async function sync() {
   // devolve se salvou
-  if (!cloud.who()) return;
+  if (!cloud.linked()) return;
   if (syncing) {
     again = true;
     return;
   }
   syncing = true;
+  waiting = false;
+  showSaved();
+  if (!cloud.who()) {
+    // abriu sem internet: tenta voltar para a conta agora
+    try {
+      lost = !(await cloud.resume());
+    } catch {
+      failed = true;
+    }
+    if (!cloud.who()) {
+      syncing = again = false;
+      return showSaved();
+    }
+  }
   let ok = false;
   try {
     const text = await cloud.exchange(t => L.syncWith(S, t)),
@@ -112,7 +143,9 @@ async function sync() {
     }
     cloudNote = `Salvo na nuvem às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.`;
     ok = true;
+    failed = lost = false;
   } catch (e) {
+    failed = true;
     if (e.code === 'apagada') {
       await cloud.leave().catch(() => {});
       toast(WHY.apagada, 8000);
@@ -130,6 +163,7 @@ async function sync() {
     again = false;
     soon();
   }
+  showSaved();
   return ok;
 }
 const account = () => sheets.account(cloud.who()?.email, cloudNote);
@@ -232,7 +266,36 @@ const promptNow = () =>
     S.phrases.filter(p => (S.session?.ids ?? L.talkPhrases(S, today()).map(x => x.id)).includes(p.id)),
   );
 // O que as telas enxergam. Cada desenho recebe os valores do momento.
-const view = () => ({ S, draft, checked, today: today(), lesson: current() });
+const view = () => ({
+  S,
+  draft,
+  checked,
+  today: today(),
+  lesson: current(),
+  saved: savedText(),
+  update: seen.no === seen.tag ? '' : fresh(),
+  mic: { can: voice.can(), on: voice.on(), has: voice.has() },
+});
+// Versão nova do APK: pergunta ao GitHub uma vez por dia, depois do começo. Sem internet, tenta outra hora.
+const SEEN = 'ingles-versao';
+let seen = {};
+try {
+  seen = JSON.parse(localStorage.getItem(SEEN)) ?? {};
+} catch {}
+const keepSeen = x => {
+  seen = { ...seen, ...x };
+  try {
+    localStorage.setItem(SEEN, JSON.stringify(seen));
+  } catch {}
+};
+const fresh = () => (device.NATIVE && L.newer(seen.tag, VERSION) ? seen.tag : '');
+async function lookForUpdate() {
+  if (!device.NATIVE || !S.ai || Math.abs(now() - (seen.at ?? 0)) < 20 * 3600e3) return;
+  const tag = await device.newest().catch(() => null);
+  if (!tag) return;
+  keepSeen({ at: now(), tag });
+  if (fresh() && ['home', 'done'].includes(shown) && !sheet.open) render(true);
+}
 
 function route() {
   if (!S.ai) return 'start';
@@ -343,6 +406,27 @@ function addCards(cards, source) {
 }
 
 const DO = {
+  noupdate: () => {
+    keepSeen({ no: seen.tag });
+    render(true);
+  },
+  recstart: async () => {
+    device.hush();
+    try {
+      await voice.start(ok => {
+        if (shown === 'echo') render(true);
+        if (!ok) toast('Não consegui gravar. Tente de novo.');
+      });
+      if (shown === 'echo') render(true);
+    } catch {
+      toast('Libere o microfone para gravar. Sem ele, o treino continua igual.');
+    }
+  },
+  recstop: () => voice.stop(),
+  recplay: () => {
+    device.hush();
+    voice.play().catch(() => toast('Não consegui tocar a gravação.'));
+  },
   ai: d => {
     draft.ai = d.k;
     document.querySelectorAll('[data-do=ai]').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === d.k));
@@ -507,6 +591,9 @@ const DO = {
     render(true);
   },
   echonext: () => {
+    const telling = draft.at === draft.echo.lines.length + 1; // o que a pessoa contou serve para conferir na tela seguinte
+    if (telling && voice.on()) voice.stop();
+    else if (!telling) voice.drop();
     draft.at++;
     render();
     const x = draft.echo.lines[draft.at - 1];
@@ -519,6 +606,7 @@ const DO = {
     render(true);
   },
   echodone: () => {
+    voice.drop();
     const { echo, keep = [], startedAt } = draft,
       had = S.phrases.length;
     save(
@@ -604,6 +692,7 @@ const DO = {
     render();
   },
   cancel: () => {
+    voice.drop();
     save({ ...S, session: null });
     draft = {};
     render();
@@ -743,6 +832,7 @@ const DO = {
     try {
       await cloud.leave();
       cloudNote = '';
+      showSaved();
       DO.settings();
     } catch {
       toast('Não consegui sair agora.');
@@ -753,6 +843,7 @@ const DO = {
     try {
       const all = await cloud.erase();
       cloudNote = '';
+      showSaved();
       DO.settings();
       toast(all ? 'Dados e conta apagados da nuvem.' : 'Dados apagados. Para apagar também a conta, entre e apague de novo.');
     } catch {
@@ -769,6 +860,7 @@ const DO = {
         install: !!installer,
         iPhoneWeb: iPhone && !device.NATIVE,
         link: LINK,
+        update: fresh(),
       }),
     );
   },
@@ -836,7 +928,8 @@ document.addEventListener('input', e => {
   }
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) return voice.stop();
+  lookForUpdate();
   soon(300);
   rearm();
   welcomeBack();
@@ -856,12 +949,24 @@ addEventListener('beforeinstallprompt', e => {
 });
 device.start(goBack);
 rearm();
-addEventListener('online', () => soon(300));
+addEventListener('online', () => {
+  soon(300);
+  lookForUpdate();
+});
+addEventListener('offline', showSaved);
 if (cloud.linked())
   cloud
     .resume()
-    .then(u => (u ? sync() : toast('Entre de novo na sua conta, em Ajustes.')))
-    .catch(() => {});
+    .then(u => {
+      if (u) return sync();
+      lost = true;
+      showSaved();
+      toast('Entre de novo na sua conta, em Ajustes.');
+    })
+    .catch(() => {
+      failed = true;
+      showSaved();
+    });
 else if (!S.ai) cloud.warm().catch(() => {});
 if (S.ai) store.save(S); // cria a reserva de quem veio da versão 0.1
 render();
@@ -869,3 +974,4 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.id === 'dict') DO.check();
 });
 welcomeBack();
+lookForUpdate();
