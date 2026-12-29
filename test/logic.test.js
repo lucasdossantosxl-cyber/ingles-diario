@@ -475,3 +475,7 @@ test('semana: soma 7 dias, compara com a anterior e conta cartões e erros repet
 test('versão nova: só avisa quando é mesmo maior', () => {
   assert.deepEqual([['v0.9.1', '0.9'], ['v0.10.0', '0.9'], ['v1.0', '0.9.9'], ['v0.9.0', '0.9'], ['v0.8.9', '0.9'], ['<b>', '0.9'], [undefined, '0.9'], ['v9.9.9.9', '0.9']].map(x => L.newer(...x)), [true, true, true, false, false, false, false, false]);
 });
+test('jogo: palavra repetida serve nos dois lugares, mesmo com maiúscula', () => {
+  const c = { en: 'The team likes the idea.', bits: ['The', 'team', 'likes', 'the', 'idea'] };
+  assert.deepEqual([[0, 1, 2, 3, 4], [3, 1, 2, 0, 4], [1, 0, 2, 3, 4], [0, 1, 2, 3]].map(p => L.builtRight(c, p)), [true, true, false, false]);
+});

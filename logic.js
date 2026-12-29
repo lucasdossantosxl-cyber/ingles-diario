@@ -351,7 +351,8 @@ export function game(s, extra, now, rounds = 6) {
     return { kind: 'montar', en, pt, bits: mix(pieces(en)) };
   });
 }
-export const builtRight = (c, picked) => picked.map(i => c.bits[i]).join(' ') === pieces(c.en).join(' ');
+// sem olhar maiúscula: em “The … the”, as duas peças servem nos dois lugares
+export const builtRight = (c, picked) => picked.map(i => c.bits[i]).join(' ').toLowerCase() === pieces(c.en).join(' ').toLowerCase();
 const words = x => x.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter(Boolean);
 // “I'm” e “I am” são a mesma resposta: a contração vira duas partes. ’s e ’d têm dois sentidos, então aceitam os dois.
 const SHORT = { "n't": 'not', "'m": 'am', "'re": 'are', "'ve": 'have', "'ll": 'will', "'d": "'d", "'s": "'s" };

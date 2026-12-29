@@ -4,7 +4,7 @@
 
 Uma tarefa de inglês por dia, alternando aula e conversa por voz com IA. Feito para quem trabalha em TI e quer sair do A2.
 
-Versão atual: **0.9.0**. O número aparece no fim de **Ajustes**.
+Versão atual: **0.9.1**. O número aparece no fim de **Ajustes**.
 
 ## Usar
 - **No navegador:** https://lucasdossantosxl-cyber.github.io/ingles-diario/
