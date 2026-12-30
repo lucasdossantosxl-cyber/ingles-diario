@@ -39,6 +39,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // O APK que as pessoas instalam sai fechado: um computador ligado por USB não lê os dados do app.
+            // Para depurar no seu computador: ./gradlew assembleDebug -Pdepurar
+            debuggable project.hasProperty('depurar')
+        }
         release {
             if (System.getenv('RELEASE_STORE_PASSWORD')) signingConfig signingConfigs.release
             minifyEnabled true

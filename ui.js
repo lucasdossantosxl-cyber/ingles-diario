@@ -2,7 +2,7 @@
 import * as L from './logic.js';
 import { ICON } from './art.js';
 
-export const VERSION = '0.9.1';
+export const VERSION = '0.9.2';
 export const APK = 'https://github.com/lucasdossantosxl-cyber/ingles-diario/releases/latest/download/ingles-de-hoje.apk';
 export const AI = {
   chatgpt: ['ChatGPT', 'https://chatgpt.com/'],

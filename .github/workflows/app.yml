@@ -27,6 +27,11 @@ jobs:
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json; else echo "::warning::Sem GOOGLE_SERVICES_JSON: o app abre, mas o login Google não funciona."; fi
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > android/app/debug.keystore; else echo "::warning::Sem DEBUG_KEYSTORE_BASE64: cada APK sai com outra assinatura."; fi
       - run: cd android && ./gradlew assembleDebug --no-daemon
+      - name: O APK não pode sair aberto para depuração
+        run: |
+          info=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2" dump badging android/app/build/outputs/apk/debug/app-debug.apk)
+          echo "$info" | head -1
+          if echo "$info" | grep -q application-debuggable; then echo "::error::APK aberto para depuração"; exit 1; fi
       - uses: actions/upload-artifact@v7
         with: { name: ingles-de-hoje-apk, path: android/app/build/outputs/apk/debug/app-debug.apk, if-no-files-found: error }
       - name: AAB para a Play Store
@@ -43,14 +48,3 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: inputs.release
         with: { name: ingles-de-hoje-aab, path: android/app/build/outputs/bundle/release/app-release.aab, if-no-files-found: error }
-  ios:
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 24, cache: npm }
-      - run: npm ci
-      - run: npm run build:web && npx cap sync ios
-      - name: Compilar para o simulador, sem assinatura
-        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build

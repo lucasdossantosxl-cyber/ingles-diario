@@ -26,6 +26,7 @@ App pessoal para estudar inglês todo dia. Dono: trabalha em TI, nível A2, quer
 - A configuração web do Firebase é pública. Quem protege os dados é `firestore.rules`.
 
 ## Plano do app nativo
+O iPhone está parado desde a 0.9.2: não atualize nem teste, só mantenha a pasta `ios/`.
 Capacitor para Android e iPhone, appId `com.lucassantos.inglesdiario`, nome "Inglês de hoje", webDir `www`.
 Firebase por npm no app, login Google nativo, voz nativa, links abertos pelo sistema, botão voltar, lembrete local, APK de teste gerado pelo GitHub Actions.
 Pronto quando: abre no celular, entra com Google, salva, lê em voz alta e funciona em modo avião; o projeto iOS roda no simulador; o site continua igual.
